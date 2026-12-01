@@ -1,16 +1,49 @@
 const $=id=>document.getElementById(id);
-const API=(window.FO_CONFIG?.API_BASE_URL||"").replace(/\/$/,"");
+const API=(window.FO_CONFIG?.SUPABASE_URL||"").replace(/\/$/,"");
+const PUBLIC_KEY=window.FO_CONFIG?.SUPABASE_PUBLISHABLE_KEY||"";
+const ready=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(API)&&PUBLIC_KEY.startsWith("sb_publishable_");
 const zone=window.FO_CONFIG?.WAREHOUSE_TIME_ZONE||"America/Toronto";
 const sessions={sorter:null,admin:null};
-const key="fo_sorter_session_v2";
+const key="fo_sorter_session_v3";
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function localDate(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return ["year","month","day"].map(k=>p.find(x=>x.type===k).value).join("-")}
 function clock(t){const d=new Date(t);return Number.isNaN(+d)?"—":new Intl.DateTimeFormat("en-CA",{timeZone:zone,hour:"numeric",minute:"2-digit",second:"2-digit"}).format(d)}
 function message(id,text,type="error"){$(id).textContent=text;$(id).className="message "+type;$(id).hidden=false}
 function clearSession(role){sessions[role]=null;if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;$("queueRefresh").disabled=true;$("queueDate").textContent="Sign in to view today's list.";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueBody").innerHTML='<tr><td colspan="3">Sign in to load arrivals.</td></tr>'}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—"}}
-async function api(path,opt={},role){if(!API)throw Error("Backend not connected. No records have been saved.");const token=sessions[role]?.token;const r=await fetch(API+path,{...opt,cache:"no-store",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})}});let d;try{d=await r.json()}catch{throw Error("Unexpected backend response.")}if(!r.ok){if((r.status===401||r.status===403)&&role)clearSession(role);throw Error(d.message||"Request failed.")}return d}
+async function request(path,body,token){
+ if(!ready)throw Error("Backend not configured. Check config.js.");
+ const r=await fetch(API+path,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",apikey:PUBLIC_KEY,...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body||{})});
+ let d;try{d=await r.json()}catch{d={}}
+ if(!r.ok){const e=Error(d.message||d.msg||d.error_description||"Request failed.");e.status=r.status;throw e}return d;
+}
+function persist(role){if(role==="sorter"){try{localStorage.setItem(key,JSON.stringify(sessions.sorter))}catch{}}}
+function sessionData(d){if(!d.access_token||!d.refresh_token)throw Error("Invalid authentication response.");return {token:d.access_token,refreshToken:d.refresh_token,expiresAt:Date.now()+Number(d.expires_in||3600)*1000}}
+const refreshing={};
+async function refresh(role){
+ if(refreshing[role])return refreshing[role];const s=sessions[role];if(!s?.refreshToken)throw Error("Please sign in again.");
+ refreshing[role]=(async()=>{try{const d=await request("/auth/v1/token?grant_type=refresh_token",{refresh_token:s.refreshToken});if(sessions[role]!==s)throw Error("Session changed.");Object.assign(s,sessionData(d));persist(role);return s.token}catch(e){if(sessions[role]===s)clearSession(role);throw e}finally{delete refreshing[role]}})();return refreshing[role]
+}
+async function rpc(name,args,role){const s=sessions[role];if(!s)throw Error("Please sign in.");if(Date.now()+60000>=s.expiresAt)await refresh(role);try{return await request("/rest/v1/rpc/"+name,args,s.token)}catch(e){if(e.status===401){await refresh(role);return request("/rest/v1/rpc/"+name,args,s.token)}if(/unauthorized (account|sorter)|supervisor access required/i.test(e.message))clearSession(role);throw e}}
+async function api(path,opt={},role){
+ const body=opt.body?JSON.parse(opt.body):{};
+ if(path==="/api/auth/session")return rpc("fo_profile",{},role);
+ if(path==="/api/auth/logout"){if(sessions[role])await request("/auth/v1/logout?scope=local",{},sessions[role].token);return {}}
+ if(path==="/api/checkins")return rpc("register_driver",{p_driver_id:body.driverId},role);
+ if(path==="/api/checkins/today")return rpc("fo_today",{},role);
+ if(path==="/api/admin/summary")return rpc("fo_summary",{},role);
+ if(path==="/api/admin/drivers"&&opt.method==="POST")return rpc("fo_save_driver",{p_driver_id:body.driverId,p_name:body.name},role);
+ if(path==="/api/admin/drivers")return rpc("fo_drivers",{},role);
+ if(path.startsWith("/api/admin/drivers/")&&opt.method==="DELETE")return rpc("fo_deactivate_driver",{p_driver_id:decodeURIComponent(path.split("/").at(-1))},role);
+ if(path.startsWith("/api/admin/arrivals?"))return rpc("fo_arrivals",{p_date:new URLSearchParams(path.split("?")[1]).get("date")},role);
+ throw Error("Unknown API operation.");
+}
 function showSession(role){const s=sessions[role];if(role==="sorter"){$("sorterLogin").hidden=true;$("sorterWorkspace").hidden=false;$("signedInName").textContent=s.displayName;$("queueRefresh").disabled=false;loadQueue()}else{$("adminLogin").hidden=true;$("adminWorkspace").hidden=false;$("adminIdentity").textContent=s.displayName;loadAdmin()}}
-async function login(role,user,password){const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify({username:user,password,role})});if(!d.token||d.role!==role||!d.displayName)throw Error("Invalid sign-in response.");sessions[role]=d;if(role==="sorter"){try{localStorage.setItem(key,JSON.stringify({token:d.token}))}catch{}}showSession(role)}
+async function login(role,user,password){
+ const d=await request("/auth/v1/token?grant_type=password",{email:user,password});
+ const session=sessionData(d);sessions[role]=session;
+ try{const p=await rpc("fo_profile",{},role);if(p.role!==role||!p.displayName)throw Error("This account does not have the selected role.");Object.assign(session,p);persist(role);showSession(role)}
+ catch(e){try{await request("/auth/v1/logout?scope=local",{},session.token)}catch{}clearSession(role);throw e}
+}
 async function logout(role){try{await api("/api/auth/logout",{method:"POST"},role)}catch(e){message(role==="sorter"?"checkinMessage":"adminMessage","Local sign-out completed; server revocation could not be confirmed.")}finally{clearSession(role)}}
 async function signin(e,role,user,pw,msg){e.preventDefault();const btn=e.target.querySelector("button");btn.disabled=true;try{await login(role,$(user).value.trim(),$(pw).value);$(msg).hidden=true}catch(x){message(msg,x.message)}finally{$(pw).value="";btn.disabled=false}}
 $("sorterLogin").onsubmit=e=>signin(e,"sorter","sorterName","sorterPassword","checkinMessage");
@@ -32,5 +65,5 @@ async function loadArrivals(){const s=sessions.admin,date=$("arrivalDate").value
 $("arrivalDate").onchange=loadArrivals;
 function csvCell(v){let s=String(v??"");if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 $("exportBtn").onclick=async()=>{const date=$("arrivalDate").value;try{const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");const rows=[["Arrival No.","Date","Driver ID","Driver Name","Sorter Name","Arrival Time"],...(d.arrivals||[]).map(x=>[x.entryNumber,date,x.driverId,x.driverName,x.sorterName,x.arrivalTime])];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));a.download="FO_Arrivals_"+date+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(x){message("adminMessage",x.message)}};
-async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token)return;sessions.sorter=stored;const d=await api("/api/auth/session",{},"sorter");if(d.role!=="sorter"||!d.displayName)throw Error("Invalid session");sessions.sorter={...stored,...d};showSession("sorter")}catch{clearSession("sorter")}}
-$("connection").textContent=API?"Backend configured":"Backend not connected";if(API)restore();setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("checkinView").hidden)loadQueue()},15000);
+async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;sessions.sorter=stored;const d=await rpc("fo_profile",{},"sorter");if(d.role!=="sorter"||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);persist("sorter");showSession("sorter")}catch{clearSession("sorter")}}
+$("connection").textContent=ready?"Supabase configured · test mode":"Backend not connected";if(ready)restore();setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("checkinView").hidden)loadQueue()},15000);
