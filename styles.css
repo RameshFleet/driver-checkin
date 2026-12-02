@@ -17,3 +17,39 @@ dialog{border:1px solid var(--border);border-radius:14px;background:var(--surfac
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 .check-choice{display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.4;margin:16px 0}.check-choice input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--accent)}.permission-panel{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:15px;border:1px solid var(--border);background:var(--soft);border-radius:12px;margin:16px 0}.permission-panel small{display:block;color:var(--muted);font-size:12px}.permission-panel button[aria-pressed=true]{background:var(--green-bg);color:var(--green);border-color:var(--green)}.danger-action{color:var(--red);border-color:var(--red)}.edit-panel{display:block}.edit-panel .bar{justify-content:flex-start}.queueTable{min-width:360px}.queue .tablewrap{overflow:auto}#auditBody td{white-space:normal;min-width:110px}#auditBody td:nth-child(n+4){min-width:220px}
+
+/* V13: professional supervisor navigation, reports and staff workflows */
+#supervisorView{padding:24px}
+.supervisor-layout{display:grid;grid-template-columns:minmax(205px,235px) minmax(0,1fr);gap:24px;margin-top:22px;align-items:start}
+.admin-nav{display:flex;flex-direction:column;gap:5px;padding:7px;border-radius:14px;position:sticky;top:16px}
+.admin-nav button{white-space:normal;text-align:left;display:flex;align-items:center;gap:10px;line-height:1.35;padding:12px 10px;font-size:14px;min-height:46px}
+.admin-nav button.active{background:var(--active);color:var(--active-text);border-color:var(--border);font-weight:800}
+.nav-glyph{font-size:19px;font-weight:650;line-height:1;min-width:22px;text-align:center}
+.admin-content{min-width:0}.admin-screen{min-width:0}
+.screen-heading{margin-bottom:18px}.screen-heading h3{font-size:23px;margin:2px 0 6px;letter-spacing:-.5px}.screen-heading p{margin:0 0 8px}
+.quick-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.quick-links button{text-align:left;padding:18px;background:var(--surface);min-height:88px}
+.quick-links strong,.quick-links small{display:block}.quick-links small{font-weight:400;color:var(--muted);margin-top:8px;line-height:1.4}
+.form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.form-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+select{font:inherit;font-size:16px;color:var(--text);background:var(--surface);width:100%;min-width:0;border:1px solid var(--border);border-radius:9px;padding:12px;min-height:48px}
+select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.form-actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 10px;align-items:center}.form-actions .primary{width:auto;margin:0;padding:10px 16px}
+.notice{padding:14px 16px;background:var(--soft);border:1px solid var(--border);border-radius:10px;color:var(--muted);margin:12px 0;font-size:13px}
+.report-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.report-details{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0}
+.report-details div{padding:12px;background:var(--soft);border:1px solid var(--border);border-radius:10px}.report-details dt{color:var(--muted);font-size:12px}.report-details dd{font-weight:700;margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
+#staffForm{border:1px solid var(--border);border-radius:12px;padding:18px;margin:16px 0}
+#staffForm h4{font-size:17px;margin:0 0 8px}
+#staffBody td{overflow-wrap:anywhere;max-width:260px}#staffBody button{margin:2px 3px 2px 0}#staffAuditBody td{min-width:140px;overflow-wrap:anywhere}
+#reportBody td,#reportBody th{white-space:nowrap}#reportBody td:nth-child(4),#reportBody td:nth-child(5){white-space:normal;min-width:130px}
+.small{font-size:12px}.status-chip{display:inline-block;border-radius:999px;padding:3px 8px;font-size:11px;font-weight:700;background:var(--soft);color:var(--muted)}
+.status-chip.active{background:var(--green-bg);color:var(--green)}.status-chip.disabled{background:var(--red-bg);color:var(--red)}
+.receipt{padding:20px 16px;border:1px solid var(--green)}.receipt-check{width:44px;height:44px;border-radius:50%;margin:0 auto 8px;background:var(--green);color:var(--surface);font-size:26px;line-height:44px;font-weight:750}
+.receipt h3{margin:0 0 8px;font-size:19px}.receipt strong{font-size:64px;letter-spacing:-2px}.receipt-data{text-align:left;margin:15px 0;border-top:1px solid currentColor}
+.receipt-data div{display:grid;grid-template-columns:minmax(95px,1fr) minmax(0,1.4fr);align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid color-mix(in srgb,currentColor 23%,transparent)}
+.receipt-data dt{font-size:12px}.receipt-data dd{margin:0;font-size:14px;font-weight:750;text-align:right;overflow-wrap:anywhere}.receipt #receiptDetails{font-size:12px;font-weight:650}
+.sound-control{font-size:12px;color:var(--muted)}#pendingPasswordPanel{max-width:520px;margin-bottom:20px}
+#credentialDialog{max-width:min(460px,calc(100% - 30px))}#credentialDialog h3{margin:0 0 12px}
+.credential-value{display:block;user-select:all;font-size:19px;font-weight:750;overflow-wrap:anywhere;padding:14px;border:1px dashed var(--border);background:var(--soft);border-radius:9px;margin:10px 0;font-family:ui-monospace,monospace;color:var(--text)}
+@media(max-width:850px){.supervisor-layout{grid-template-columns:minmax(0,1fr);gap:16px}.admin-nav{position:static;flex-direction:row;flex-wrap:wrap;width:100%;gap:4px}.admin-nav button{flex:1 1 135px;justify-content:center;text-align:center;font-size:12px;padding:9px;min-height:44px}.nav-glyph{font-size:15px;min-width:16px}#supervisorView{padding:18px}.form-grid,.form-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.report-details{grid-template-columns:1fr}.report-details div{display:flex;justify-content:space-between;gap:10px;align-items:center}.report-details dd{margin:0;text-align:right}}
+@media(max-width:500px){#supervisorView{padding:14px}.admin-nav button{flex:1 1 125px}.form-grid,.form-grid.two{grid-template-columns:minmax(0,1fr);gap:0}.quick-links{grid-template-columns:1fr}.quick-links button{min-height:66px;padding:13px}.screen-heading h3{font-size:21px}.form-actions>button{flex:1 1 130px}.form-actions .primary{width:auto}.report-stats strong{font-size:26px}#staffForm{padding:12px}.receipt-data div{grid-template-columns:minmax(90px,1fr) minmax(0,1.3fr)}}
