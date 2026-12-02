@@ -5,25 +5,45 @@ const ready=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(API)&&PUBLIC_KEY.startsWi
 const zone=window.FO_CONFIG?.WAREHOUSE_TIME_ZONE||"America/Toronto";
 const sessions={sorter:null,admin:null};
 const key="fo_sorter_session_v3";
+const themeKey="fo_theme";
+const REQUEST_TIMEOUT_MS=12000;
+const ADMIN_IDLE_MS=15*60000;
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const normId=v=>String(v??"").trim().toUpperCase();
 function localDate(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return ["year","month","day"].map(k=>p.find(x=>x.type===k).value).join("-")}
 function clock(t){const d=new Date(t);return Number.isNaN(+d)?"—":new Intl.DateTimeFormat("en-CA",{timeZone:zone,hour:"numeric",minute:"2-digit",second:"2-digit"}).format(d)}
-function message(id,text,type="error"){$(id).textContent=text;$(id).className="message "+type;$(id).hidden=false}
+function message(id,text,type="error"){const el=$(id);el.textContent=text;el.className="message "+type;el.setAttribute("role",type==="error"?"alert":"status");el.hidden=false}
+function hide(id){$(id).hidden=true}
+
+/* ---------- Theme (dark mode) ---------- */
+function applyTheme(t){document.documentElement.dataset.theme=t;const b=$("themeToggle"),dark=t==="dark";b.textContent=dark?"Light mode":"Dark mode";b.setAttribute("aria-label",dark?"Switch to light theme":"Switch to dark theme");b.setAttribute("aria-pressed",String(dark))}
+function initTheme(){let t=null;try{t=localStorage.getItem(themeKey)}catch{}if(t!=="dark"&&t!=="light")t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";applyTheme(t)}
+$("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"light":"dark";applyTheme(t);try{localStorage.setItem(themeKey,t)}catch{}};
+initTheme();
+
+/* ---------- Session state ---------- */
 function clearSession(role){sessions[role]=null;if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;$("queueRefresh").disabled=true;$("queueDate").textContent="Sign in to view today's list.";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueBody").innerHTML='<tr><td colspan="3">Sign in to load arrivals.</td></tr>'}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—"}}
-async function request(path,body,token){
+
+/* ---------- Network (with timeout) ---------- */
+async function request(path,body,token,method="POST"){
  if(!ready)throw Error("Backend not configured. Check config.js.");
- const r=await fetch(API+path,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",apikey:PUBLIC_KEY,...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body||{})});
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),REQUEST_TIMEOUT_MS);
+ let r;
+ try{r=await fetch(API+path,{method,cache:"no-store",signal:ctl.signal,headers:{"Content-Type":"application/json",apikey:PUBLIC_KEY,...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body||{})})}
+ catch(e){clearTimeout(timer);const err=Error(e.name==="AbortError"?"The request timed out. Check your signal. If you were checking in a driver, refresh the arrival list before retrying, as it may have saved.":"Cannot reach the server. Check your connection and try again.");err.network=true;throw err}
+ clearTimeout(timer);
  let d;try{d=await r.json()}catch{d={}}
  if(!r.ok){const e=Error(d.message||d.msg||d.error_description||"Request failed.");e.status=r.status;throw e}return d;
 }
-function persist(role){if(role==="sorter"){try{localStorage.setItem(key,JSON.stringify(sessions.sorter))}catch{}}}
+function persist(role){if(role==="sorter"){if(sessions.sorter?.shared){try{localStorage.removeItem(key)}catch{}return}try{localStorage.setItem(key,JSON.stringify(sessions.sorter))}catch{}}}
 function sessionData(d){if(!d.access_token||!d.refresh_token)throw Error("Invalid authentication response.");return {token:d.access_token,refreshToken:d.refresh_token,expiresAt:Date.now()+Number(d.expires_in||3600)*1000}}
 const refreshing={};
 async function refresh(role){
  if(refreshing[role])return refreshing[role];const s=sessions[role];if(!s?.refreshToken)throw Error("Please sign in again.");
- refreshing[role]=(async()=>{try{const d=await request("/auth/v1/token?grant_type=refresh_token",{refresh_token:s.refreshToken});if(sessions[role]!==s)throw Error("Session changed.");Object.assign(s,sessionData(d));persist(role);return s.token}catch(e){if(sessions[role]===s)clearSession(role);throw e}finally{delete refreshing[role]}})();return refreshing[role]
+ refreshing[role]=(async()=>{try{const d=await request("/auth/v1/token?grant_type=refresh_token",{refresh_token:s.refreshToken});if(sessions[role]!==s)throw Error("Session changed.");Object.assign(s,sessionData(d));persist(role);return s.token}catch(e){if(sessions[role]===s&&!e.network)clearSession(role);throw e}finally{delete refreshing[role]}})();return refreshing[role]
 }
 async function rpc(name,args,role){const s=sessions[role];if(!s)throw Error("Please sign in.");if(Date.now()+60000>=s.expiresAt)await refresh(role);try{return await request("/rest/v1/rpc/"+name,args,s.token)}catch(e){if(e.status===401){await refresh(role);return request("/rest/v1/rpc/"+name,args,s.token)}if(/unauthorized (account|sorter)|supervisor access required/i.test(e.message))clearSession(role);throw e}}
+const missingFn=e=>e.status===404||/could not find the function|PGRST202/i.test(e.message||"");
 async function api(path,opt={},role){
  const body=opt.body?JSON.parse(opt.body):{};
  if(path==="/api/auth/session")return rpc("fo_profile",{},role);
@@ -31,39 +51,86 @@ async function api(path,opt={},role){
  if(path==="/api/checkins"){const d=await rpc("register_driver",{p_driver_id:body.driverId},role);if(d.success===false)throw Error(d.message||"Check-in rejected.");return d;}
  if(path==="/api/checkins/today")return rpc("fo_today",{},role);
  if(path==="/api/admin/summary")return rpc("fo_summary",{},role);
- if(path==="/api/admin/drivers"&&opt.method==="POST")return rpc("fo_save_driver",{p_driver_id:body.driverId,p_name:body.name},role);
+ if(path==="/api/admin/drivers"&&opt.method==="POST"){const d=await rpc("fo_save_driver",{p_driver_id:body.driverId,p_name:body.name},role);if(d&&d.success===false)throw Error(d.message||"Driver could not be saved.");return d}
  if(path==="/api/admin/drivers")return rpc("fo_drivers",{},role);
- if(path.startsWith("/api/admin/drivers/")&&opt.method==="DELETE")return rpc("fo_remove_driver",{p_driver_id:decodeURIComponent(path.split("/").at(-1))},role);
+ if(path.startsWith("/api/admin/drivers/")&&opt.method==="DELETE"){
+  const id=decodeURIComponent(path.split("/").at(-1));let d;
+  try{d=await rpc("fo_deactivate_driver",{p_driver_id:id},role)}
+  catch(e){if(!missingFn(e))throw e;d=await rpc("fo_remove_driver",{p_driver_id:id},role)}
+  if(d&&d.success===false)throw Error(d.message||"Driver could not be removed.");return d}
  if(path.startsWith("/api/admin/arrivals?"))return rpc("fo_arrivals",{p_date:new URLSearchParams(path.split("?")[1]).get("date")},role);
  throw Error("Unknown API operation.");
 }
-function showSession(role){const s=sessions[role];if(role==="sorter"){$("sorterLogin").hidden=true;$("sorterWorkspace").hidden=false;$("signedInName").textContent=s.displayName;$("queueRefresh").disabled=false;loadQueue()}else{$("adminLogin").hidden=true;$("adminWorkspace").hidden=false;$("adminIdentity").textContent=s.displayName;loadAdmin()}}
-async function login(role,user,password){
+function showSession(role){const s=sessions[role];if(role==="sorter"){$("sorterLogin").hidden=true;$("sorterWorkspace").hidden=false;$("signedInName").textContent=s.displayName;$("queueRefresh").disabled=false;loadQueue()}else{$("adminLogin").hidden=true;$("adminWorkspace").hidden=false;$("adminIdentity").textContent=s.displayName;lastActive=Date.now();loadAdmin()}}
+async function login(role,user,password,shared){
  const d=await request("/auth/v1/token?grant_type=password",{email:user,password});
- const session=sessionData(d);sessions[role]=session;
+ const session=sessionData(d);session.shared=!!shared;sessions[role]=session;
  try{const p=await rpc("fo_profile",{},role);if(p.role!==role||!p.displayName)throw Error("This account does not have the selected role.");Object.assign(session,p);persist(role);showSession(role)}
  catch(e){try{await request("/auth/v1/logout?scope=local",{},session.token)}catch{}clearSession(role);throw e}
 }
 async function logout(role){try{await api("/api/auth/logout",{method:"POST"},role)}catch(e){message(role==="sorter"?"checkinMessage":"adminMessage","Local sign-out completed; server revocation could not be confirmed.")}finally{clearSession(role)}}
-async function signin(e,role,user,pw,msg){e.preventDefault();const btn=e.target.querySelector("button");btn.disabled=true;try{await login(role,$(user).value.trim(),$(pw).value);$(msg).hidden=true}catch(x){message(msg,x.message)}finally{$(pw).value="";btn.disabled=false}}
+async function signin(e,role,user,pw,msg){e.preventDefault();const btn=e.target.querySelector("button");btn.disabled=true;try{await login(role,$(user).value.trim(),$(pw).value,role==="sorter"&&$("sharedDevice").checked);hide(msg);if(role==="sorter")$("driverId").focus()}catch(x){message(msg,x.message)}finally{$(pw).value="";btn.disabled=false}}
 $("sorterLogin").onsubmit=e=>signin(e,"sorter","sorterName","sorterPassword","checkinMessage");
 $("adminLogin").onsubmit=e=>signin(e,"admin","adminUser","adminPassword","adminMessage");
 $("sorterLogout").onclick=()=>logout("sorter");$("adminLogout").onclick=()=>logout("admin");
-document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));$("checkinView").hidden=b.dataset.view!=="checkin";$("supervisorView").hidden=b.dataset.view!=="supervisor";if(b.dataset.view==="supervisor"&&sessions.admin)loadAdmin();if(b.dataset.view==="checkin"&&sessions.sorter)loadQueue()});
+
+/* ---------- Password reset (Supabase Auth built-in endpoints) ---------- */
+async function forgot(userId,msg){const email=$(userId).value.trim();if(!email){message(msg,"Enter your email above first, then tap Forgot password.");return}try{await request("/auth/v1/recover?redirect_to="+encodeURIComponent(location.origin+location.pathname),{email});message(msg,"If that email has an account, a reset link has been sent. Open it on this device.","success")}catch(e){message(msg,e.message)}}
+$("sorterForgot").onclick=()=>forgot("sorterName","checkinMessage");
+$("adminForgot").onclick=()=>forgot("adminUser","adminMessage");
+let recoveryToken=null;
+(function handleRecoveryLink(){
+ const h=new URLSearchParams(location.hash.replace(/^#/,""));
+ if(!h.toString())return;
+ if(h.get("error_description")){message("checkinMessage",h.get("error_description").replace(/\+/g," "));history.replaceState(null,"",location.pathname+location.search);return}
+ if(h.get("type")==="recovery"&&h.get("access_token")){recoveryToken=h.get("access_token");history.replaceState(null,"",location.pathname+location.search);$("recoveryPanel").hidden=false}
+})();
+$("recoveryForm").onsubmit=async e=>{e.preventDefault();const p1=$("newPassword").value,p2=$("newPassword2").value;if(p1.length<8){message("recoveryMessage","Use at least 8 characters.");return}if(p1!==p2){message("recoveryMessage","The two passwords do not match.");return}const btn=e.target.querySelector("button");btn.disabled=true;try{await request("/auth/v1/user",{password:p1},recoveryToken,"PUT");try{await request("/auth/v1/logout?scope=local",{},recoveryToken)}catch{}recoveryToken=null;e.target.reset();$("recoveryPanel").hidden=true;message("checkinMessage","Password updated. Please sign in with your new password.","success")}catch(x){message("recoveryMessage",x.message)}finally{btn.disabled=false}};
+
+/* ---------- Tabs ---------- */
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>{x.classList.toggle("active",x===b);x.setAttribute("aria-selected",String(x===b))});$("checkinView").hidden=b.dataset.view!=="checkin";$("supervisorView").hidden=b.dataset.view!=="supervisor";if(b.dataset.view==="supervisor"&&sessions.admin)loadAdmin();if(b.dataset.view==="checkin"&&sessions.sorter)loadQueue()});
+
+/* ---------- Sorter: arrival list and check-in ---------- */
 let queueRequest=0;
 async function loadQueue(){const n=++queueRequest,s=sessions.sorter;if(!s)return;try{const d=await api("/api/checkins/today",{},"sorter");if(n!==queueRequest||sessions.sorter!==s)return;if(!Array.isArray(d.arrivals)||!d.date)throw Error("Invalid arrival list response.");const rows=d.arrivals.slice().sort((a,b)=>a.entryNumber-b.entryNumber);$("queueDate").textContent=d.date+" · Warehouse local time";$("queueCount").textContent=rows.length;$("latestNumber").textContent=rows.length?rows.at(-1).entryNumber:"—";$("queueBody").innerHTML=rows.map(x=>`<tr><td>${esc(x.entryNumber)}</td><td>${esc(x.maskedDriverId)}</td><td>${esc(clock(x.arrivalTime))}</td></tr>`).join("")||'<tr><td colspan="3">No arrivals yet today.</td></tr>'}catch(e){if(n===queueRequest&&sessions.sorter===s){$("queueDate").textContent="Unable to refresh: "+e.message;$("queueCount").textContent=$("latestNumber").textContent="—";$("queueBody").innerHTML='<tr><td colspan="3">Arrival list unavailable.</td></tr>'}}}
 $("queueRefresh").onclick=loadQueue;
-$("checkinForm").onsubmit=async e=>{e.preventDefault();const s=sessions.sorter;if(!s)return;$("submitBtn").disabled=true;$("receipt").hidden=true;try{const d=await api("/api/checkins",{method:"POST",body:JSON.stringify({driverId:$("driverId").value.trim()})},"sorter");if(sessions.sorter!==s)return;if(!Number.isSafeInteger(d.entryNumber)||d.entryNumber<1||!d.arrivalTime)throw Error("Could not confirm arrival number. Refresh the list before retrying.");$("receiptNumber").textContent="#"+d.entryNumber;$("receiptDetails").textContent="Driver "+$("driverId").value.trim()+" · "+clock(d.arrivalTime);$("receipt").hidden=false;message("checkinMessage","Arrival confirmed.","success");$("driverId").value="";$("driverId").focus()}catch(x){message("checkinMessage",x.message)}finally{$("submitBtn").disabled=false;loadQueue()}};
+$("checkinForm").onsubmit=async e=>{e.preventDefault();const s=sessions.sorter;if(!s)return;const id=normId($("driverId").value);if(!id){message("checkinMessage","Enter a driver ID.");return}$("driverId").value=id;$("submitBtn").disabled=true;$("receipt").hidden=true;try{const d=await api("/api/checkins",{method:"POST",body:JSON.stringify({driverId:id})},"sorter");if(sessions.sorter!==s)return;if(!Number.isSafeInteger(d.entryNumber)||d.entryNumber<1||!d.arrivalTime)throw Error("Could not confirm arrival number. Refresh the list before retrying.");$("receiptNumber").textContent="#"+d.entryNumber;$("receiptDetails").textContent="Driver "+id+" · "+clock(d.arrivalTime);$("receipt").hidden=false;message("checkinMessage","Arrival confirmed.","success");if(navigator.vibrate)navigator.vibrate(120);$("driverId").value="";$("driverId").focus()}catch(x){message("checkinMessage",x.message);if(navigator.vibrate)navigator.vibrate([80,60,80])}finally{$("submitBtn").disabled=false;loadQueue()}};
+
+/* ---------- Confirmation dialog (replaces confirm()) ---------- */
+function confirmBox(text,okLabel){const d=$("confirmDialog");if(typeof d.showModal!=="function")return Promise.resolve(confirm(text));$("confirmText").textContent=text;$("confirmOk").textContent=okLabel||"Confirm";return new Promise(res=>{d.returnValue="";d.onclose=()=>res(d.returnValue==="ok");d.showModal()})}
+$("confirmOk").onclick=()=>$("confirmDialog").close("ok");
+$("confirmCancel").onclick=()=>$("confirmDialog").close("cancel");
+
+/* ---------- Supervisor: drivers ---------- */
 let drivers=[];
-async function loadAdmin(){const s=sessions.admin;if(!s)return;try{const [a,d]=await Promise.all([api("/api/admin/summary",{},"admin"),api("/api/admin/drivers",{},"admin")]);if(sessions.admin!==s)return;$("arrivalCount").textContent=a.todayArrivals??"—";$("driverCount").textContent=a.activeDrivers??"—";drivers=d.drivers||[];render();await loadArrivals()}catch(e){message("adminMessage",e.message)}}
-function render(){const q=$("driverSearch").value.toLowerCase();$("driversBody").innerHTML=drivers.filter(x=>x.active!==false&&(x.driverId+" "+x.name).toLowerCase().includes(q)).map(x=>`<tr><td>${esc(x.driverId)}</td><td>${esc(x.name)}</td><td>${x.active===false?"Inactive":"Active"}</td><td><button data-edit="${esc(x.driverId)}">Edit</button> <button data-remove="${esc(x.driverId)}">Remove</button></td></tr>`).join("")||'<tr><td colspan="4">No drivers found.</td></tr>'}
-$("driverSearch").oninput=render;$("refreshBtn").onclick=loadAdmin;
-$("driverForm").onsubmit=async e=>{e.preventDefault();try{await api("/api/admin/drivers",{method:"POST",body:JSON.stringify({driverId:$("editDriverId").value.trim(),name:$("editDriverName").value.trim()})},"admin");e.target.reset();loadAdmin()}catch(x){message("adminMessage",x.message)}};
-$("driversBody").onclick=async e=>{const edit=e.target.dataset.edit,remove=e.target.dataset.remove;if(remove){if(!confirm("Remove "+remove+" from the driver list? Historical arrivals will be retained."))return;e.target.disabled=true;try{await api("/api/admin/drivers/"+encodeURIComponent(remove),{method:"DELETE"},"admin");$("adminMessage").hidden=true;await loadAdmin()}catch(x){message("adminMessage",x.message);e.target.disabled=false}return}if(!edit)return;const d=drivers.find(x=>x.driverId===edit);if(d){$("editDriverId").value=d.driverId;$("editDriverName").value=d.name;$("editDriverName").focus()}};
-$("arrivalDate").value=localDate();
+async function loadAdmin(){const s=sessions.admin;if(!s)return false;try{const [a,d]=await Promise.all([api("/api/admin/summary",{},"admin"),api("/api/admin/drivers",{},"admin")]);if(sessions.admin!==s)return false;$("arrivalCount").textContent=a.todayArrivals??"—";$("driverCount").textContent=a.activeDrivers??"—";drivers=d.drivers||[];render();await loadArrivals();return true}catch(e){message("adminMessage",e.message);return false}}
+function render(){const q=$("driverSearch").value.toLowerCase(),all=$("showInactive").checked;$("driversBody").innerHTML=drivers.filter(x=>(all||x.active!==false)&&(x.driverId+" "+x.name).toLowerCase().includes(q)).map(x=>x.active===false?`<tr><td>${esc(x.driverId)}</td><td>${esc(x.name)}</td><td>Inactive</td><td><button data-reactivate="${esc(x.driverId)}">Reactivate</button></td></tr>`:`<tr><td>${esc(x.driverId)}</td><td>${esc(x.name)}</td><td>Active</td><td><button data-edit="${esc(x.driverId)}">Edit</button> <button data-remove="${esc(x.driverId)}">Remove</button></td></tr>`).join("")||'<tr><td colspan="4">No drivers found.</td></tr>'}
+$("driverSearch").oninput=render;$("showInactive").onchange=render;$("refreshBtn").onclick=()=>{hide("adminMessage");loadAdmin()};
+$("driverForm").onsubmit=async e=>{e.preventDefault();hide("adminMessage");const id=normId($("editDriverId").value),name=$("editDriverName").value.trim();try{await api("/api/admin/drivers",{method:"POST",body:JSON.stringify({driverId:id,name})},"admin");e.target.reset();if(await loadAdmin())message("adminMessage","Driver "+id+" saved.","success")}catch(x){message("adminMessage",x.message)}};
+$("driversBody").onclick=async e=>{
+ const btn=e.target.closest("button");if(!btn)return;
+ const edit=btn.dataset.edit,remove=btn.dataset.remove,react=btn.dataset.reactivate;
+ if(remove){if(!await confirmBox("Remove "+remove+" from the driver list? Historical arrivals will be retained.","Remove"))return;btn.disabled=true;hide("adminMessage");try{await api("/api/admin/drivers/"+encodeURIComponent(remove),{method:"DELETE"},"admin");if(await loadAdmin())message("adminMessage","Driver "+remove+" removed.","success")}catch(x){message("adminMessage",x.message);btn.disabled=false}return}
+ if(react){const d=drivers.find(x=>x.driverId===react);if(!d)return;btn.disabled=true;hide("adminMessage");try{await api("/api/admin/drivers",{method:"POST",body:JSON.stringify({driverId:d.driverId,name:d.name})},"admin");await loadAdmin();const now=drivers.find(x=>x.driverId===react);if(now&&now.active===false)message("adminMessage","The database kept "+react+" inactive. Reactivation needs a database function (see README).");else message("adminMessage","Driver "+react+" reactivated.","success")}catch(x){message("adminMessage",x.message);btn.disabled=false}return}
+ if(!edit)return;const d=drivers.find(x=>x.driverId===edit);if(d){$("editDriverId").value=d.driverId;$("editDriverName").value=d.name;$("editDriverName").focus()}};
+
+/* ---------- Supervisor: arrivals and CSV ---------- */
+$("arrivalDate").value=localDate();let lastToday=localDate();
 async function loadArrivals(){const s=sessions.admin,date=$("arrivalDate").value;if(!s||!date)return;try{const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");if(sessions.admin!==s||$("arrivalDate").value!==date)return;$("arrivalsBody").innerHTML=(d.arrivals||[]).map(x=>`<tr><td>${esc(x.entryNumber)}</td><td>${esc(x.driverId)}</td><td>${esc(x.driverName)}</td><td>${esc(x.sorterName)}</td><td>${esc(clock(x.arrivalTime))}</td></tr>`).join("")||'<tr><td colspan="5">No arrivals.</td></tr>'}catch(e){message("adminMessage",e.message)}}
 $("arrivalDate").onchange=loadArrivals;
 function csvCell(v){let s=String(v??"");if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
-$("exportBtn").onclick=async()=>{const date=$("arrivalDate").value;try{const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");const rows=[["Arrival No.","Date","Driver ID","Driver Name","Sorter Name","Arrival Time"],...(d.arrivals||[]).map(x=>[x.entryNumber,date,x.driverId,x.driverName,x.sorterName,x.arrivalTime])];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));a.download="FO_Arrivals_"+date+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(x){message("adminMessage",x.message)}};
-async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;sessions.sorter=stored;const d=await rpc("fo_profile",{},"sorter");if(d.role!=="sorter"||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);persist("sorter");showSession("sorter")}catch{clearSession("sorter")}}
-$("connection").textContent=ready?"Backend configured":"Backend not connected";if(ready)restore();setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("checkinView").hidden)loadQueue()},15000);
+$("exportBtn").onclick=async()=>{const date=$("arrivalDate").value;hide("adminMessage");try{const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");const rows=[["Arrival No.","Date","Driver ID","Driver Name","Sorter Name","Arrival Time (local)","Arrival Time (ISO)"],...(d.arrivals||[]).map(x=>[x.entryNumber,date,x.driverId,x.driverName,x.sorterName,clock(x.arrivalTime),x.arrivalTime])];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));a.download="FO_Arrivals_"+date+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(x){message("adminMessage",x.message)}};
+
+/* ---------- Restore, connectivity, timers ---------- */
+async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;sessions.sorter=stored;const d=await rpc("fo_profile",{},"sorter");if(d.role!=="sorter"||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);persist("sorter");showSession("sorter")}catch(e){if(e.network){if(sessions.sorter)showSession("sorter");return}clearSession("sorter")}}
+function updateConnection(){const off=navigator.onLine===false;$("offlineBanner").hidden=!off;$("connection").textContent=!ready?"Backend not connected":off?"Offline":"Online"}
+window.addEventListener("online",()=>{updateConnection();if(sessions.sorter)loadQueue()});window.addEventListener("offline",updateConnection);
+updateConnection();if(ready)restore();
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&sessions.sorter&&!$("checkinView").hidden)loadQueue()});
+setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("checkinView").hidden)loadQueue()},15000);
+/* Supervisor idle sign-out */
+let lastActive=Date.now();
+["click","keydown","touchstart","input"].forEach(ev=>document.addEventListener(ev,()=>{lastActive=Date.now()},{passive:true}));
+setInterval(async()=>{if(sessions.admin&&Date.now()-lastActive>ADMIN_IDLE_MS){await logout("admin");message("adminMessage","Signed out after 15 minutes of inactivity.")}},30000);
+/* Move the arrival-date field forward after midnight */
+setInterval(()=>{const t=localDate();if(t===lastToday)return;const follow=$("arrivalDate").value===lastToday;lastToday=t;if(follow){$("arrivalDate").value=t;if(sessions.admin)loadArrivals()}},60000);
