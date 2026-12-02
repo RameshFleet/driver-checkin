@@ -22,7 +22,7 @@ $("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="
 initTheme();
 
 /* ---------- Session state ---------- */
-function clearSession(role){sessions[role]=null;if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;$("receiptDetails").textContent=$("receiptNumber").textContent="";$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueContent").hidden=true;$("queueDate").textContent="Sign in to view today's list.";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueBody").innerHTML='<tr><td colspan="4">Sign in to load arrivals.</td></tr>'}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—"}}
+function clearSession(role){const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;$("receiptDetails").textContent=$("receiptNumber").textContent="";$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueContent").hidden=true;$("queueDate").textContent="Sign in to view today's list.";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueBody").innerHTML='<tr><td colspan="4">Sign in to load arrivals.</td></tr>'}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—"}}
 
 /* ---------- Network (with timeout) ---------- */
 async function request(path,body,token,method="POST"){
@@ -35,25 +35,25 @@ async function request(path,body,token,method="POST"){
  let d;try{d=await r.json()}catch{d={}}
  if(!r.ok){const e=Error(d.message||d.msg||d.error_description||"Request failed.");e.status=r.status;throw e}return d;
 }
-function persist(role){if(role==="sorter"){if(sessions.sorter?.shared){try{localStorage.removeItem(key)}catch{}return}try{localStorage.setItem(key,JSON.stringify(sessions.sorter))}catch{}}}
+function persist(role){if(role==="sorter"){if(!sessions.sorter||sessions.sorter.shared||sessions.sorter.dual||sessions.sorter.canAdmin){try{localStorage.removeItem(key)}catch{}return}try{localStorage.setItem(key,JSON.stringify(sessions.sorter))}catch{}}}
 function sessionData(d){if(!d.access_token||!d.refresh_token)throw Error("Invalid authentication response.");return {token:d.access_token,refreshToken:d.refresh_token,expiresAt:Date.now()+Number(d.expires_in||3600)*1000}}
 const refreshing={};
 async function refresh(role){
- if(refreshing[role])return refreshing[role];const s=sessions[role];if(!s?.refreshToken)throw Error("Please sign in again.");
- refreshing[role]=(async()=>{try{const d=await request("/auth/v1/token?grant_type=refresh_token",{refresh_token:s.refreshToken});if(sessions[role]!==s)throw Error("Session changed.");Object.assign(s,sessionData(d));persist(role);return s.token}catch(e){if(sessions[role]===s&&!e.network)clearSession(role);throw e}finally{delete refreshing[role]}})();return refreshing[role]
+ const s=sessions[role],slot=s?.dual?"dual":role;if(refreshing[slot])return refreshing[slot];if(!s?.refreshToken)throw Error("Please sign in again.");
+ refreshing[slot]=(async()=>{try{const d=await request("/auth/v1/token?grant_type=refresh_token",{refresh_token:s.refreshToken});if(sessions[role]!==s)throw Error("Session changed.");Object.assign(s,sessionData(d));if(!s.restoring)persist(role);return s.token}catch(e){if(sessions[role]===s&&!e.network)clearSession(role);throw e}finally{delete refreshing[slot]}})();return refreshing[slot]
 }
-async function rpc(name,args,role){const s=sessions[role];if(!s)throw Error("Please sign in.");if(Date.now()+60000>=s.expiresAt)await refresh(role);try{return await request("/rest/v1/rpc/"+name,args,s.token)}catch(e){if(e.status===401){await refresh(role);return request("/rest/v1/rpc/"+name,args,s.token)}if(/unauthorized (account|sorter)|supervisor access required/i.test(e.message))clearSession(role);throw e}}
+async function rpc(name,args,role){const s=sessions[role];if(!s)throw Error("Please sign in.");if(Date.now()+60000>=s.expiresAt)await refresh(role);if(sessions[role]!==s)throw Error("Session changed.");try{return await request("/rest/v1/rpc/"+name,args,s.token)}catch(e){if(e.status===401){if(sessions[role]!==s)throw Error("Session changed.");await refresh(role);if(sessions[role]!==s)throw Error("Session changed.");return request("/rest/v1/rpc/"+name,args,s.token)}if(sessions[role]===s&&/unauthorized (account|sorter)|supervisor access required/i.test(e.message))clearSession(role);throw e}}
 async function api(path,opt={},role){
  const body=opt.body?JSON.parse(opt.body):{};
- if(path==="/api/auth/session")return rpc("fo_profile",{},role);
+ if(path==="/api/auth/session")return rpc("fo_v12_profile",{},role);
  if(path==="/api/auth/logout"){if(sessions[role])await request("/auth/v1/logout?scope=local",{},sessions[role].token);return {}}
  if(path==="/api/checkins"){const d=await rpc("fo_v10_checkin",{p_driver_id:body.driverId,p_guest_name:body.guestName},role);if(d.success===false)throw Error(d.message||"Check-in rejected.");return d;}
  if(path==="/api/checkins/today")return rpc("fo_v10_today",{},role);
- if(path==="/api/admin/summary")return rpc("fo_summary",{},role);
- if(path==="/api/admin/drivers"&&opt.method==="POST"){const d=await rpc("fo_save_driver",{p_driver_id:body.driverId,p_name:body.name},role);if(d&&d.success===false)throw Error(d.message||"Driver could not be saved.");return d}
- if(path==="/api/admin/drivers")return rpc("fo_drivers",{},role);
+ if(path==="/api/admin/summary")return rpc("fo_v12_summary",{},role);
+ if(path==="/api/admin/drivers"&&opt.method==="POST"){const d=await rpc("fo_v12_save_driver",{p_driver_id:body.driverId,p_name:body.name},role);if(d&&d.success===false)throw Error(d.message||"Driver could not be saved.");return d}
+ if(path==="/api/admin/drivers")return rpc("fo_v12_drivers",{},role);
  if(path.startsWith("/api/admin/drivers/")&&opt.method==="DELETE"){
-  const id=decodeURIComponent(path.split("/").at(-1));const d=await rpc("fo_remove_driver",{p_driver_id:id},role)
+  const id=decodeURIComponent(path.split("/").at(-1));const d=await rpc("fo_v12_remove_driver",{p_driver_id:id},role)
   if(d&&d.success===false)throw Error(d.message||"Driver could not be removed.");return d}
  if(path.startsWith("/api/admin/arrivals?"))return rpc("fo_v10_arrivals",{p_date:new URLSearchParams(path.split("?")[1]).get("date")},role);
  throw Error("Unknown API operation.");
@@ -62,10 +62,20 @@ function showSession(role){const s=sessions[role];if(role==="sorter"){$("sorterL
 async function login(role,user,password,shared){
  const d=await request("/auth/v1/token?grant_type=password",{email:user,password});
  const session=sessionData(d);session.shared=!!shared;sessions[role]=session;
- try{const p=await rpc("fo_profile",{},role);if(p.role!==role||!p.displayName)throw Error("This account does not have the selected role.");Object.assign(session,p);persist(role);showSession(role)}
- catch(e){try{await request("/auth/v1/logout?scope=local",{},session.token)}catch{}clearSession(role);throw e}
+ try{
+  const p=await rpc("fo_v12_profile",{},role);
+  if(!p.displayName||!(role==="sorter"?p.canSort:p.canAdmin&&p.freshAdmin))throw Error("This account does not have the selected role.");
+  if(p.canAdmin&&!p.freshAdmin)throw Error("Supervisor access was updated. Please sign in again.");
+  Object.assign(session,p);session.dual=p.canSort===true&&p.canAdmin===true;
+  if(session.dual){
+   // The combined credential is privileged: keep it in memory, never in localStorage.
+   session.shared=true;
+   sessions.sorter=sessions.admin=session;persist("sorter");
+   showSession("sorter");showSession("admin");
+  }else{persist(role);showSession(role)}
+ }catch(e){try{await request("/auth/v1/logout?scope=local",{},session.token)}catch{}if(sessions[role]===session)clearSession(role);throw e}
 }
-async function logout(role){try{await api("/api/auth/logout",{method:"POST"},role)}catch(e){message(role==="sorter"?"checkinMessage":"adminMessage","Local sign-out completed; server revocation could not be confirmed.")}finally{clearSession(role)}}
+async function logout(role){const s=sessions[role];if(!s)return;clearSession(role);try{await request("/auth/v1/logout?scope=local",{},s.token)}catch(e){message(role==="sorter"?"checkinMessage":"adminMessage","Local sign-out completed; server revocation could not be confirmed.")}}
 async function signin(e,role,user,pw,msg){e.preventDefault();const btn=e.target.querySelector("button");btn.disabled=true;try{await login(role,$(user).value.trim(),$(pw).value,role==="sorter"&&$("sharedDevice").checked);hide(msg);if(role==="sorter")$("driverId").focus()}catch(x){message(msg,x.message)}finally{$(pw).value="";btn.disabled=false}}
 $("sorterLogin").onsubmit=e=>signin(e,"sorter","sorterName","sorterPassword","checkinMessage");
 $("adminLogin").onsubmit=e=>signin(e,"admin","adminUser","adminPassword","adminMessage");
@@ -136,7 +146,7 @@ $("auditBtn").onclick=()=>{$("auditPanel").hidden=!$("auditPanel").hidden;if(!$(
 $("auditExport").onclick=async()=>{const s=sessions.admin,date=$("arrivalDate").value;try{const d=await rpc("fo_v10_history",{p_date:date},"admin");if(sessions.admin!==s)return;downloadCsv([["Date","Action","Supervisor","Event time","Before record","After record"],...(d.events||[]).map(x=>[date,x.action,x.actor,x.eventTime,JSON.stringify(x.before),JSON.stringify(x.after)])],"FO_Audit_"+date+".csv")}catch(e){message("adminMessage",e.message)}};
 
 /* ---------- Restore, connectivity, timers ---------- */
-async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;sessions.sorter=stored;const d=await rpc("fo_profile",{},"sorter");if(d.role!=="sorter"||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);persist("sorter");showSession("sorter")}catch(e){if(e.network){sessions.sorter=null;message("checkinMessage","Cannot verify your session. Reconnect and try again.");return}clearSession("sorter")}}
+async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;stored.restoring=true;sessions.sorter=stored;const d=await rpc("fo_v12_profile",{},"sorter");if(d.canAdmin){clearSession("sorter");message("checkinMessage","Your account now has supervisor access. Sign in again; the combined session will not be remembered on this device.");return}if(!d.canSort||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);delete stored.restoring;persist("sorter");showSession("sorter")}catch(e){if(e.network){sessions.sorter=null;message("checkinMessage","Cannot verify your session. Reconnect and try again.");return}clearSession("sorter")}}
 function updateConnection(){const off=navigator.onLine===false;$("offlineBanner").hidden=!off;$("connection").textContent=!ready?"Backend not connected":off?"Offline":"Backend configured"}
 window.addEventListener("online",()=>{updateConnection();if(sessions.sorter)loadQueue()});window.addEventListener("offline",()=>{updateConnection();$("queueContent").hidden=true;$("queueBody").textContent="";queueRequest++});
 updateConnection();if(ready&&!recoveryToken)restore();
