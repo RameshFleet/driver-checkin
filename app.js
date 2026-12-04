@@ -23,7 +23,7 @@ $("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="
 initTheme();
 
 /* ---------- Session state ---------- */
-function clearSession(role){const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueContent").hidden=true;$("queueDate").textContent="Sign in to view today's list.";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueBody").innerHTML='<tr><td colspan="4">Sign in to load arrivals.</td></tr>'}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras()}}
+function clearSession(role){resetArrivalShare(role);const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueContent").hidden=true;$("queueDate").textContent="Sign in to view today's list.";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueBody").innerHTML='<tr><td colspan="5">Sign in to load arrivals.</td></tr>'}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras()}}
 
 /* ---------- Network (with timeout) ---------- */
 async function request(path,body,token,method="POST"){
@@ -131,11 +131,156 @@ let recoveryToken=null;
 $("recoveryForm").onsubmit=async e=>{e.preventDefault();const p1=$("newPassword").value,p2=$("newPassword2").value;if(p1.length<14||p1.length>128){message("recoveryMessage","Use 14–128 characters.");return}if(p1!==p2){message("recoveryMessage","The two passwords do not match.");return}const btn=e.target.querySelector("button");btn.disabled=true;try{const profile=await request("/rest/v1/rpc/fo_v13_profile",{},recoveryToken);if(profile.needsPasswordChange)await request("/functions/v1/fo-staff-admin",{action:"change_password",password:p1},recoveryToken);else await request("/auth/v1/user",{password:p1},recoveryToken,"PUT");try{await request("/auth/v1/logout?scope=local",{},recoveryToken)}catch{}recoveryToken=null;clearSession("sorter");clearSession("admin");e.target.reset();$("recoveryPanel").hidden=true;message("checkinMessage","Password updated. Please sign in with your new password.","success")}catch(x){message("recoveryMessage",x.message)}finally{btn.disabled=false}};
 
 /* ---------- Tabs ---------- */
-document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{if(pendingPassword)return;document.querySelectorAll(".tab").forEach(x=>{x.classList.toggle("active",x===b);x.setAttribute("aria-selected",String(x===b))});$("checkinView").hidden=b.dataset.view!=="checkin";$("supervisorView").hidden=b.dataset.view!=="supervisor";if(b.dataset.view==="supervisor"&&sessions.admin)loadAdmin();if(b.dataset.view==="checkin"&&sessions.sorter){$("queueContent").hidden=true;loadQueue()}});
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{if(pendingPassword)return;document.querySelectorAll(".tab").forEach(x=>{x.classList.toggle("active",x===b);x.setAttribute("aria-selected",String(x===b))});$("checkinView").hidden=b.dataset.view!=="checkin";$("supervisorView").hidden=b.dataset.view!=="supervisor";if(b.dataset.view==="supervisor")resetArrivalShare("sorter");else resetArrivalShare("admin");if(b.dataset.view==="supervisor"&&sessions.admin)loadAdmin();if(b.dataset.view==="checkin"&&sessions.sorter){$("queueContent").hidden=true;loadQueue()}});
+
+/* ---------- V14: bilingual WhatsApp-ready arrival sharing ---------- */
+// No additional privileges, database calls or stored driver lists. Selection is
+// in-memory and is tied to the exact authorized arrival record + warehouse date.
+const shareStates={
+ sorter:{role:"sorter",prefix:"queue",body:"queueBody",rows:[],selected:new Set(),date:"",session:null,ready:false,busy:false,epoch:0},
+ admin:{role:"admin",prefix:"adminArrival",body:"arrivalsBody",rows:[],selected:new Set(),date:"",session:null,ready:false,busy:false,epoch:0}
+};
+const shareEl=(s,suffix)=>$(s.prefix+"Share"+suffix);
+function arrivalShareKey(x){return JSON.stringify([x.id??null,x.entryNumber,x.driverId??null,x.driverName,x.arrivalTime])}
+function selectedShareRows(s){return s.rows.filter(x=>s.selected.has(arrivalShareKey(x))).sort((a,b)=>Number(a.entryNumber)-Number(b.entryNumber))}
+function shareAvailable(s){
+ if(!s.ready||!s.session||sessions[s.role]!==s.session||navigator.onLine===false)return false;
+ if(s.role==="sorter")return !$("checkinView").hidden&&!$("queueContent").hidden;
+ return !$("supervisorView").hidden&&!$("adminWorkspace").hidden&&!$("arrivalsScreen").hidden&&s.date===$("arrivalDate").value;
+}
+function shareStatus(s,text="",kind=""){
+ const el=shareEl(s,"Status");el.textContent=text;el.className="share-status"+(kind?" "+kind:"");el.hidden=!text;
+}
+function arrivalMessage(rows,date){
+ if(!rows.length)return "";
+ const clean=x=>String(x??"").replace(/[\s\u0000-\u001f\u007f]+/g," ").trim();
+ const one=rows.length===1;
+ return ["Warehouse Entry / Entrée à l’entrepôt","Date: "+date,"",
+ one?"The following driver may now enter the warehouse:":"The following drivers may now enter the warehouse:",
+ one?"Le chauffeur suivant peut maintenant entrer dans l’entrepôt :":"Les chauffeurs suivants peuvent maintenant entrer dans l’entrepôt :","",
+ ...rows.map(x=>`#${x.entryNumber} — ${clean(x.driverName)}`)].join("\n");
+}
+function syncArrivalShare(role){
+ const s=shareStates[role],available=shareAvailable(s),rows=selectedShareRows(s),disabled=!available||s.busy,n=rows.length;
+ shareEl(s,"Panel").hidden=!available;
+ shareEl(s,"Count").textContent=n+" selected";
+ shareEl(s,"Numbers").disabled=disabled||!s.rows.length;
+ shareEl(s,"Apply").disabled=disabled||!s.rows.length;
+ shareEl(s,"All").disabled=disabled||!s.rows.length;
+ shareEl(s,"Clear").disabled=disabled||!n;
+ shareEl(s,"Copy").disabled=disabled||!n;
+ shareEl(s,"Copy").textContent=s.busy?"Verifying arrivals…":"Copy WhatsApp message";
+ shareEl(s,"Preview").hidden=!available||!n;
+ const previewText=available&&n?arrivalMessage(rows,s.date):"";
+ // Preserve the manual-copy text selection when the preview has not changed.
+ if(shareEl(s,"Text").value!==previewText)shareEl(s,"Text").value=previewText;
+ if(!available||!n)shareEl(s,"Preview").open=false;
+ const byNumber=new Map(s.rows.map(x=>[String(x.entryNumber),x]));
+ $(s.body).querySelectorAll("[data-share-entry]").forEach(el=>{
+  const row=byNumber.get(el.dataset.shareEntry),checked=!!row&&s.selected.has(arrivalShareKey(row));
+  el.checked=checked;el.disabled=disabled||!row;el.closest("tr")?.classList.toggle("share-selected",checked);
+ });
+}
+function resetArrivalShare(role){
+ const s=shareStates[role];s.epoch++;s.rows=[];s.selected.clear();s.date="";s.session=null;s.ready=false;s.busy=false;
+ shareEl(s,"Numbers").value="";shareStatus(s);shareEl(s,"Preview").open=false;syncArrivalShare(role);
+}
+function setArrivalShareRows(role,rows,date){
+ const s=shareStates[role],session=sessions[role];
+ if(!session){resetArrivalShare(role);return}
+ if(s.date!==date||s.session!==session){resetArrivalShare(role)}
+ s.date=date;s.session=session;s.rows=rows.slice();s.ready=true;
+ const valid=new Set(s.rows.map(arrivalShareKey));let lost=0;
+ for(const key of s.selected)if(!valid.has(key)){s.selected.delete(key);lost++}
+ if(lost){shareEl(s,"Numbers").value="";shareStatus(s,"The arrival list changed. Affected selections were cleared; please review the numbers before copying.","error")}
+ syncArrivalShare(role);
+}
+function shareCell(role,x){
+ const s=shareStates[role],checked=s.selected.has(arrivalShareKey(x));
+ return `<td class="share-cell"><label><span class="sr-only">Select arrival ${esc(x.entryNumber)}: ${esc(x.driverName)}</span><input type="checkbox" data-share-entry="${esc(x.entryNumber)}"${checked?" checked":""}${!shareAvailable(s)||s.busy?" disabled":""}></label></td>`;
+}
+// Parse only against numbers actually present, never expand an arbitrary range.
+function parseShareNumbers(value,rows){
+ const input=value.trim().replace(/[–—]/g,"-").replace(/\s*-\s*/g,"-");
+ if(!input)throw Error("Enter arrival numbers, for example 1-20 or 2, 5, 9.");
+ const nums=new Set();
+ for(const token of input.split(/[\s,]+/)){
+  if(!/^\d+(?:-\d+)?$/.test(token))throw Error("Use arrival numbers or ranges, for example 1-20, 23, 25-28.");
+  const [a,b=a]=token.split("-").map(Number);
+  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<1||b<a)throw Error("Enter positive arrival numbers and ascending ranges.");
+  const found=rows.filter(x=>Number(x.entryNumber)>=a&&Number(x.entryNumber)<=b);
+  if(found.length!==b-a+1)throw Error("Arrival number(s) "+token+" are not all in the current list. Refresh and try again.");
+  for(const x of found)nums.add(Number(x.entryNumber));
+ }
+ return new Set(rows.filter(x=>nums.has(Number(x.entryNumber))).map(arrivalShareKey));
+}
+function updateShareSelection(s,keys){s.selected=keys;shareStatus(s);syncArrivalShare(s.role)}
+async function copyArrivalMessage(role){
+ const s=shareStates[role],chosen=selectedShareRows(s);
+ if(!shareAvailable(s)||!chosen.length||s.busy)return;
+ const session=s.session,date=s.date,epoch=s.epoch,keys=chosen.map(arrivalShareKey);
+ const current=()=>s.epoch===epoch&&s.date===date&&s.session===session&&shareAvailable(s)&&s.selected.size===keys.length&&keys.every(k=>s.selected.has(k));
+ s.busy=true;shareStatus(s,"Checking the latest arrival list…");syncArrivalShare(role);
+ // Re-fetch the server-guarded list BEFORE any clipboard data is produced.
+ // A delayed poll, date change, revoked access, correction or renumber aborts.
+ const validation=(async()=>{
+  const fresh=role==="sorter"?await loadQueue():await loadArrivals();
+  if(!fresh||!current())throw Error("Could not verify the selected arrivals. Refresh, review your selection and try again.");
+  return arrivalMessage(selectedShareRows(s),date);
+ })();
+ let asyncWrite=null;
+ // Promise-backed ClipboardItem allows browsers requiring a user gesture to
+ // initiate the write now, but supplies data only after server verification.
+ if(navigator.clipboard?.write&&typeof ClipboardItem==="function"){
+  const blob=validation.then(text=>new Blob([text],{type:"text/plain"}));blob.catch(()=>{});
+  try{asyncWrite=navigator.clipboard.write([new ClipboardItem({"text/plain":blob})]);asyncWrite.catch(()=>{})}catch{}
+ }
+ try{
+  const text=await validation;let copied=false;
+  if(asyncWrite)try{await asyncWrite;copied=true}catch{}
+  if(!current())return;
+  if(!copied&&navigator.clipboard?.writeText)try{await navigator.clipboard.writeText(text);copied=true}catch{}
+  if(!current())return;
+  if(!copied){
+   // Older mobile browsers may block async clipboard writes; use a visible,
+   // readonly preview as a fallback, then allow manual selection if needed.
+   shareEl(s,"Preview").open=true;const field=shareEl(s,"Text");field.value=text;field.focus();field.select();field.setSelectionRange(0,text.length);
+   try{copied=document.execCommand("copy")}catch{}
+  }
+  if(current())shareStatus(s,copied?`Copied ${keys.length} ${keys.length===1?"driver":"drivers"}. Paste into your authorized WhatsApp group.`:"Clipboard access is unavailable. The verified message is selected in the preview; copy it manually.",copied?"success":"error");
+ }catch(e){if(s.epoch===epoch&&shareAvailable(s))shareStatus(s,e.message,"error")}
+ finally{if(s.epoch===epoch){s.busy=false;syncArrivalShare(role)}}
+}
+for(const s of Object.values(shareStates)){
+ shareEl(s,"Apply").onclick=()=>{if(!shareAvailable(s)||s.busy)return;try{updateShareSelection(s,parseShareNumbers(shareEl(s,"Numbers").value,s.rows))}catch(e){shareStatus(s,e.message,"error")}};
+ shareEl(s,"Numbers").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();shareEl(s,"Apply").click()}};
+ shareEl(s,"All").onclick=()=>{if(!shareAvailable(s)||s.busy)return;shareEl(s,"Numbers").value="";updateShareSelection(s,new Set(s.rows.map(arrivalShareKey)))};
+ shareEl(s,"Clear").onclick=()=>{if(!shareAvailable(s)||s.busy)return;shareEl(s,"Numbers").value="";updateShareSelection(s,new Set())};
+ shareEl(s,"Copy").onclick=()=>copyArrivalMessage(s.role);
+ $(s.body).addEventListener("change",e=>{
+  const el=e.target;if(!el.matches("[data-share-entry]")||!shareAvailable(s)||s.busy)return;
+  const row=s.rows.find(x=>String(x.entryNumber)===el.dataset.shareEntry);if(!row)return;
+  const key=arrivalShareKey(row),keys=new Set(s.selected);if(el.checked)keys.add(key);else keys.delete(key);
+  shareEl(s,"Numbers").value="";updateShareSelection(s,keys);
+ });
+}
 
 /* ---------- Sorter: arrival list and check-in ---------- */
 let queueRequest=0;
-async function loadQueue(){const n=++queueRequest,s=sessions.sorter;if(!s)return;try{const d=await api("/api/checkins/today",{},"sorter");if(n!==queueRequest||sessions.sorter!==s)return;if(!Array.isArray(d.arrivals)||!d.date)throw Error("Invalid arrival list response.");$("queueContent").hidden=d.visible!==true;if(d.visible!==true){$("queueBody").textContent="";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueDate").textContent="Arrival list restricted by supervisor. You can still check in drivers.";return}const rows=d.arrivals.slice().sort((a,b)=>a.entryNumber-b.entryNumber);$("queueDate").textContent=d.date+" · Warehouse local time";$("queueCount").textContent=rows.length;$("latestNumber").textContent=rows.length?rows.at(-1).entryNumber:"—";$("queueBody").innerHTML=rows.map(x=>`<tr><td>${esc(x.entryNumber)}</td><td>${esc(x.driverId??"Unverified")}</td><td>${esc(x.driverName)}</td><td>${esc(clock(x.arrivalTime))}</td></tr>`).join("")||'<tr><td colspan="4">No arrivals yet today.</td></tr>'}catch(e){if(n===queueRequest&&sessions.sorter===s){$("queueContent").hidden=true;$("queueBody").textContent="";$("queueDate").textContent="Unable to refresh: "+e.message;}}}
+async function loadQueue(){
+ const n=++queueRequest,s=sessions.sorter;if(!s)return false;
+ try{
+  const d=await api("/api/checkins/today",{},"sorter");if(n!==queueRequest||sessions.sorter!==s)return false;
+  if(!Array.isArray(d.arrivals)||!d.date)throw Error("Invalid arrival list response.");
+  $("queueContent").hidden=d.visible!==true;
+  if(d.visible!==true){resetArrivalShare("sorter");$("queueBody").textContent="";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueDate").textContent="Arrival list restricted by supervisor. You can still check in drivers.";return false}
+  const rows=d.arrivals.slice().sort((a,b)=>a.entryNumber-b.entryNumber);
+  $("queueDate").textContent=d.date+" · Warehouse local time";$("queueCount").textContent=rows.length;$("latestNumber").textContent=rows.length?rows.at(-1).entryNumber:"—";
+  setArrivalShareRows("sorter",rows,d.date);
+  $("queueBody").innerHTML=rows.map(x=>`<tr>${shareCell("sorter",x)}<td>${esc(x.entryNumber)}</td><td>${esc(x.driverId??"Unverified")}</td><td>${esc(x.driverName)}</td><td>${esc(clock(x.arrivalTime))}</td></tr>`).join("")||'<tr><td colspan="5">No arrivals yet today.</td></tr>';
+  syncArrivalShare("sorter");return true;
+ }catch(e){if(n===queueRequest&&sessions.sorter===s){resetArrivalShare("sorter");$("queueContent").hidden=true;$("queueBody").textContent="";$("queueDate").textContent="Unable to refresh: "+e.message;}return false}
+}
 $("queueRefresh").onclick=loadQueue;
 function toggleGuest(checked,idWrap,idInput,nameWrap,nameInput){$(idWrap).hidden=checked;$(idInput).required=!checked;$(idInput).disabled=checked;$(nameWrap).hidden=!checked;$(nameInput).required=checked;$(nameInput).disabled=!checked}
 $("guestCheck").onchange=()=>toggleGuest($("guestCheck").checked,"idField","driverId","guestField","guestName");$("guestCheck").onchange();
@@ -167,11 +312,19 @@ function renderArrivals(){
  const q=$("arrivalSearch").value.trim().toLowerCase();
  const list=arrivals.filter(x=>!q||[x.entryNumber,x.driverId,x.driverName,x.sorterName].map(v=>String(v??"")).join(" ").toLowerCase().includes(q));
  $("arrivalResultCount").textContent=list.length+" of "+arrivals.length+" arrivals";
- $("arrivalsBody").innerHTML=list.map(x=>`<tr><td>${esc(x.entryNumber)}</td><td>${esc(x.driverId??"Unverified")}</td><td>${esc(x.driverName)}</td><td>${esc(x.sorterName)}</td><td>${esc(clock(x.arrivalTime))}</td><td><button data-arrival-edit="${esc(x.id)}">Edit</button> <button class="danger-action" data-arrival-remove="${esc(x.id)}">Remove</button></td></tr>`).join("")||'<tr><td colspan="6">No matching arrivals.</td></tr>';
+ $("arrivalsBody").innerHTML=list.map(x=>`<tr>${shareCell("admin",x)}<td>${esc(x.entryNumber)}</td><td>${esc(x.driverId??"Unverified")}</td><td>${esc(x.driverName)}</td><td>${esc(x.sorterName)}</td><td>${esc(clock(x.arrivalTime))}</td><td><button data-arrival-edit="${esc(x.id)}">Edit</button> <button class="danger-action" data-arrival-remove="${esc(x.id)}">Remove</button></td></tr>`).join("")||'<tr><td colspan="7">No matching arrivals.</td></tr>';
+ syncArrivalShare("admin");
 }
-async function loadArrivals(){const s=sessions.admin,date=$("arrivalDate").value,n=++arrivalRequest;if(!s||!date)return;try{const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");if(sessions.admin!==s||$("arrivalDate").value!==date||n!==arrivalRequest)return;arrivals=d.arrivals||[];renderArrivals()}catch(e){if(n===arrivalRequest&&sessions.admin===s){arrivals=[];renderArrivals();message("adminMessage",e.message)}}}
+async function loadArrivals(){
+ const s=sessions.admin,date=$("arrivalDate").value,n=++arrivalRequest;if(!s||!date)return false;
+ try{
+  const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");if(sessions.admin!==s||$("arrivalDate").value!==date||n!==arrivalRequest)return false;
+  if(!Array.isArray(d.arrivals))throw Error("Invalid arrival list response.");
+  arrivals=d.arrivals;setArrivalShareRows("admin",arrivals,date);renderArrivals();return true;
+ }catch(e){if(n===arrivalRequest&&sessions.admin===s){resetArrivalShare("admin");arrivals=[];renderArrivals();message("adminMessage",e.message)}return false}
+}
 function cancelEdit(){editTarget=null;$("arrivalEditForm").hidden=true}
-$("arrivalDate").onchange=()=>{cancelEdit();$("auditPanel").hidden=true;$("auditBody").textContent="";arrivals=[];$("arrivalsBody").textContent="";loadArrivals()};
+$("arrivalDate").onchange=()=>{resetArrivalShare("admin");cancelEdit();$("auditPanel").hidden=true;$("auditBody").textContent="";arrivals=[];$("arrivalsBody").textContent="";loadArrivals()};
 $("cancelArrivalEdit").onclick=cancelEdit;
 $("editGuestCheck").onchange=()=>toggleGuest($("editGuestCheck").checked,"editArrivalIdField","editArrivalDriverId","editArrivalNameField","editArrivalName");
 $("arrivalsBody").onclick=async e=>{const id=e.target.dataset.arrivalEdit||e.target.dataset.arrivalRemove,row=arrivals.find(x=>x.id===id);if(!row||!sessions.admin)return;const date=$("arrivalDate").value,s=sessions.admin;
@@ -243,7 +396,7 @@ const sectionIds={dashboard:"adminDashboard",live:"arrivalsScreen",history:"arri
 function setAdminSection(section){
  if(!sessions.admin||!sectionIds[section]||(section==="staff"&&!sessions.admin.canManageStaff))return;
  if(adminSection==="history")historyDate=$("arrivalDate").value||historyDate;
- adminSection=section;
+ resetArrivalShare("admin");adminSection=section;
  document.querySelectorAll(".admin-section").forEach(b=>{const active=b.dataset.section===section;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
  for(const id of new Set(Object.values(sectionIds)))$(id).hidden=id!==sectionIds[section];
  if(section==="live"||section==="history"){
@@ -421,13 +574,13 @@ function clearAdminExtras(){
 /* ---------- Restore, connectivity, timers ---------- */
 async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;stored.restoring=true;sessions.sorter=stored;const d=await rpc("fo_v13_profile",{},"sorter");if(d.canAdmin||d.needsPasswordChange){clearSession("sorter");message("checkinMessage","Your account access was updated. Sign in again.");return}if(!d.canSort||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);delete stored.restoring;persist("sorter");showSession("sorter")}catch(e){if(e.network){sessions.sorter=null;message("checkinMessage","Cannot verify your session. Reconnect and try again.");return}clearSession("sorter")}}
 function updateConnection(){const off=navigator.onLine===false;$("offlineBanner").hidden=!off;$("connection").textContent=!ready?"Backend not connected":off?"Offline":"Backend configured"}
-window.addEventListener("online",()=>{updateConnection();if(sessions.sorter)loadQueue()});window.addEventListener("offline",()=>{updateConnection();$("queueContent").hidden=true;$("queueBody").textContent="";queueRequest++});
+window.addEventListener("online",()=>{updateConnection();if(sessions.sorter)loadQueue();if(sessions.admin&&!$("arrivalsScreen").hidden)loadArrivals()});window.addEventListener("offline",()=>{updateConnection();resetArrivalShare("sorter");resetArrivalShare("admin");$("queueContent").hidden=true;$("queueBody").textContent="";queueRequest++;arrivalRequest++});
 updateConnection();if(ready&&!recoveryToken)restore();
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkAdminTimeout();if(sessions.sorter&&!$("checkinView").hidden){$("queueContent").hidden=true;loadQueue()}}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkAdminTimeout();if(sessions.sorter&&!$("checkinView").hidden){$("queueContent").hidden=true;loadQueue()}if(sessions.admin&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden)loadArrivals()}});
 setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("checkinView").hidden)loadQueue()},15000);
 /* Supervisor idle sign-out */
 let lastActive=Date.now();
 ["click","keydown","touchstart","input"].forEach(ev=>document.addEventListener(ev,()=>{lastActive=Date.now()},{passive:true}));
 setInterval(async()=>{await checkAdminTimeout()},30000);
 /* Move the arrival-date field forward after midnight */
-setInterval(()=>{const t=localDate();if(t===lastToday)return;const follow=$("arrivalDate").value===lastToday;lastToday=t;if(follow||adminSection==="live"){$("arrivalDate").value=t;if(sessions.admin){cancelEdit();loadArrivals()}}},60000);
+setInterval(()=>{const t=localDate();if(t===lastToday)return;const follow=$("arrivalDate").value===lastToday;lastToday=t;if(follow||adminSection==="live"){resetArrivalShare("admin");$("arrivalDate").value=t;if(sessions.admin){cancelEdit();loadArrivals()}}},60000);
