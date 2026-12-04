@@ -7,8 +7,9 @@ const sessions={sorter:null,admin:null};
 const key="fo_sorter_session_v3";
 const themeKey="fo_theme";
 const REQUEST_TIMEOUT_MS=12000;
-const ADMIN_IDLE_MS=15*60000;
-const ADMIN_MAX_MS=8*60*60000;
+const OWNER_IDLE_MS=60*60000;
+const STAFF_IDLE_MS=120*60000;
+const WAREHOUSE_LIMIT_MS=40*60000;
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const normId=v=>String(v??"").trim().toUpperCase();
 function localDate(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return ["year","month","day"].map(k=>p.find(x=>x.type===k).value).join("-")}
@@ -44,22 +45,29 @@ async function refresh(role){
  const s=sessions[role],slot=s?.dual?"dual":role;if(refreshing[slot])return refreshing[slot];if(!s?.refreshToken)throw Error("Please sign in again.");
  refreshing[slot]=(async()=>{try{const d=await request("/auth/v1/token?grant_type=refresh_token",{refresh_token:s.refreshToken});if(sessions[role]!==s)throw Error("Session changed.");Object.assign(s,sessionData(d));if(!s.restoring)persist(role);return s.token}catch(e){if(sessions[role]===s&&!e.network)clearSession(role);throw e}finally{delete refreshing[slot]}})();return refreshing[slot]
 }
+function applySessionInfo(s,d){
+ if(d?.success!==true||d.idleMinutes!==(s.canManageStaff?OWNER_IDLE_MS:STAFF_IDLE_MS)/60000||!Number.isFinite(d.remainingMs)||d.remainingMs<=0)throw Error("Session expired. Please sign in again.");
+ s.idleDeadline=Date.now()+d.remainingMs;s.idleMinutes=d.idleMinutes;
+}
 async function rpc(name,args,role){
  const s=sessions[role];if(!s)throw Error("Please sign in.");
+ if(s.idleDeadline&&Date.now()>=s.idleDeadline){await expireSession(role,s);throw Error("Session expired. Please sign in again.")}
+
  try{
   if(Date.now()+60000>=s.expiresAt)await refresh(role);
   if(sessions[role]!==s)throw Error("Session changed.");
   try{return await request("/rest/v1/rpc/"+name,args,s.token)}
   catch(e){if(e.status!==401)throw e;if(sessions[role]!==s)throw Error("Session changed.");await refresh(role);if(sessions[role]!==s)throw Error("Session changed.");return await request("/rest/v1/rpc/"+name,args,s.token)}
- }catch(e){if(sessions[role]===s&&/unauthorized (account|sorter)|supervisor access required|supervisor session expired|session revoked|password change required/i.test(e.message))clearSession(role);throw e}
+ }catch(e){if(sessions[role]===s&&/unauthorized (account|sorter)|supervisor access required|session expired|session revoked|password change required/i.test(e.message)){const dual=s.dual;clearSession(role);message(role==="sorter"?"checkinMessage":"adminMessage",e.message);if(dual)message(role==="admin"?"checkinMessage":"adminMessage",e.message)}throw e}
 }
 async function edgeCall(body,role){
  const s=sessions[role];if(!s)throw Error("Please sign in.");
+ if(s.idleDeadline&&Date.now()>=s.idleDeadline){await expireSession(role,s);throw Error("Session expired. Please sign in again.")}
  if(Date.now()+60000>=s.expiresAt)await refresh(role);
  if(sessions[role]!==s)throw Error("Session changed.");
  // Mutations are not automatically retried after a network error.
  try{const r=await request("/functions/v1/fo-staff-admin",body,s.token);if(sessions[role]!==s)throw Error("Session changed.");return r}
- catch(e){if(sessions[role]===s&&/unauthorized account|supervisor session expired|session revoked/i.test(e.message))clearSession(role);throw e}
+ catch(e){if(sessions[role]===s&&/unauthorized account|session expired|session revoked/i.test(e.message))clearSession(role);throw e}
 }
 async function api(path,opt={},role){
  const body=opt.body?JSON.parse(opt.body):{};
@@ -79,7 +87,7 @@ async function api(path,opt={},role){
 function showSession(role){
  const s=sessions[role];
  if(role==="sorter"){$("sorterLogin").hidden=true;$("sorterWorkspace").hidden=false;$("signedInName").textContent=s.displayName;$("queueRefresh").disabled=false;loadQueue()}
- else{$("adminLogin").hidden=true;$("adminWorkspace").hidden=false;$("adminIdentity").textContent=s.displayName;lastActive=Date.now();$("staffNav").hidden=s.canManageStaff!==true;setAdminSection("dashboard");loadAdmin()}
+ else{$("adminLogin").hidden=true;$("adminWorkspace").hidden=false;$("adminIdentity").textContent=s.displayName;$("staffNav").hidden=s.canManageStaff!==true;setAdminSection("dashboard");loadAdmin()}
 }
 async function login(role,user,password,shared){
  if(pendingPassword)throw Error("Finish or cancel password setup first.");
@@ -90,12 +98,10 @@ async function login(role,user,password,shared){
   if(!p.displayName||!(role==="sorter"?p.canSort:p.canAdmin))throw Error("This account does not have the selected role.");
   Object.assign(session,p);
   if(p.needsPasswordChange){openPendingPassword(session,role);return}
-  if(p.canAdmin){
-   if(!p.freshAdmin)throw Error("Supervisor access was updated. Please sign in again.");
-   await rpc("fo_v13_begin_admin",{},role);
-   if(sessions[role]!==session)throw Error("Session changed.");
-   session.adminStartedAt=Date.now();
-  }
+  if(p.canAdmin&&!p.freshAdmin)throw Error("Supervisor access was updated. Please sign in again.");
+  const info=await rpc("fo_v16_begin_session",{},role);
+  if(sessions[role]!==session)throw Error("Session changed.");
+  applySessionInfo(session,info);
   session.dual=p.canSort===true&&p.canAdmin===true;
   if(session.dual){
    // Privileged tokens remain in memory. Same Auth session for both views.
@@ -108,7 +114,7 @@ async function login(role,user,password,shared){
 async function logout(role){
  const s=sessions[role];if(!s)return;
  clearSession(role);
- try{if(s.canAdmin)await request("/rest/v1/rpc/fo_v13_end_admin",{},s.token)}catch{}
+ try{await request("/rest/v1/rpc/fo_v13_end_admin",{},s.token)}catch{}
  try{await request("/auth/v1/logout?scope=local",{},s.token)}
  catch(e){message(role==="sorter"?"checkinMessage":"adminMessage","Local sign-out completed; server sign-out could not be confirmed.")}
 }
@@ -141,7 +147,7 @@ const shareStates={
  admin:{role:"admin",prefix:"adminArrival",body:"arrivalsBody",rows:[],selected:new Set(),date:"",session:null,ready:false,busy:false,operation:null,epoch:0}
 };
 const shareEl=(s,suffix)=>$(s.prefix+"Share"+suffix);
-function arrivalShareKey(x){return JSON.stringify([x.id??null,x.entryNumber,x.driverId??null,x.driverName,x.arrivalTime,x.admitted,x.admissionVersion])}
+function arrivalShareKey(x){return JSON.stringify([x.id??null,x.entryNumber,x.driverId??null,x.driverName,x.arrivalTime,x.admitted,x.admissionVersion,x.departedAt??null])}
 const isWaiting=x=>x?.admitted===false;
 function validAdmissionRow(x){return typeof x.id==="string"&&!!x.id&&Number.isSafeInteger(x.entryNumber)&&x.entryNumber>0&&typeof x.driverName==="string"&&typeof x.arrivalTime==="string"&&typeof x.admitted==="boolean"&&Number.isSafeInteger(x.admissionVersion)&&x.admissionVersion>=0}
 function selectedShareRows(s){return s.rows.filter(x=>isWaiting(x)&&s.selected.has(arrivalShareKey(x))).sort((a,b)=>Number(a.entryNumber)-Number(b.entryNumber))}
@@ -162,7 +168,7 @@ function arrivalMessage(rows){
  ...rows.map(x=>`#${x.entryNumber} — ${clean(x.driverName)}`)].join("\n");
 }
 function syncArrivalShare(role){
- const s=shareStates[role],available=shareAvailable(s),rows=selectedShareRows(s),disabled=!available||s.busy,n=rows.length,waiting=s.rows.filter(isWaiting).length,inside=s.rows.filter(x=>x.admitted===true).length;
+ const s=shareStates[role],available=shareAvailable(s),rows=selectedShareRows(s),disabled=!available||s.busy,n=rows.length,waiting=s.rows.filter(isWaiting).length,inside=s.rows.filter(x=>x.admitted===true&&!x.departedAt).length;
  shareEl(s,"Panel").hidden=!available;
  shareEl(s,"Count").textContent=n+" selected";
  shareEl(s,"Waiting").textContent=waiting+" waiting";shareEl(s,"Inside").textContent=inside+" inside";
@@ -186,18 +192,22 @@ function syncArrivalShare(role){
   el.closest("tr")?.classList.toggle("admitted-row",row?.admitted===true);
  });
  $(s.body).querySelectorAll("[data-admission-entry]").forEach(el=>{el.disabled=disabled||!byNumber.has(el.dataset.admissionEntry)});
+ $(s.body).querySelectorAll("[data-left-entry]").forEach(el=>{el.disabled=disabled||!timerAvailable(s)||!byNumber.has(el.dataset.leftEntry)});
+ syncWarehouseTimers(s);
 }
 function resetArrivalShare(role){
- const s=shareStates[role];s.epoch++;s.rows=[];s.selected.clear();s.date="";s.session=null;s.ready=false;s.busy=false;s.operation=null;
+ const s=shareStates[role];s.epoch++;s.rows=[];s.selected.clear();s.date="";s.session=null;s.ready=false;s.busy=false;s.operation=null;s.timerClock=null;s.timerSignature=null;
  shareEl(s,"Numbers").value="";shareStatus(s);shareEl(s,"Preview").open=false;syncArrivalShare(role);
 }
-function setArrivalShareRows(role,rows,date,admissionEnabled){
+function setArrivalShareRows(role,rows,date,admissionEnabled,timerData){
  const s=shareStates[role],session=sessions[role];
  // Old schemas cannot be trusted to exclude admitted drivers. Fail closed for
  // sharing and marking, while leaving ordinary V13 arrivals/check-in usable.
  if(!session||admissionEnabled!==true||!rows.every(validAdmissionRow)){resetArrivalShare(role);return false}
  if(s.date!==date||s.session!==session){resetArrivalShare(role)}
  s.date=date;s.session=session;s.rows=rows.slice();s.ready=true;
+ const serverMs=Date.parse(timerData?.serverTime);
+ s.timerClock=timerData?.timerEnabled===true&&Number.isFinite(serverMs)?{serverMs,received:performance.now()}:null;
  const valid=new Set(s.rows.filter(isWaiting).map(arrivalShareKey));let lost=0;
  for(const key of s.selected)if(!valid.has(key)){s.selected.delete(key);lost++}
  if(lost){shareEl(s,"Numbers").value="";shareStatus(s,"The arrival list changed. Affected selections were cleared; please review the numbers before copying.","error")}
@@ -210,8 +220,8 @@ function shareCell(role,x){
 function admissionDriverCell(role,x){
  const s=shareStates[role],valid=s.ready&&validAdmissionRow(x);
  if(!valid)return `<td class="arrival-driver-cell"><span class="arrival-driver-name">${esc(x.driverName)}</span><span class="admission-chip">Status unavailable</span></td>`;
- const inside=x.admitted===true;
- return `<td class="arrival-driver-cell"><span class="arrival-driver-name">${esc(x.driverName)}</span><div class="admission-inline"><span class="admission-chip${inside?' inside':''}">${inside?'✓ Inside warehouse':'Waiting'}</span><button class="admission-toggle${inside?'':' mark-inside'}" type="button" data-admission-entry="${esc(x.entryNumber)}" aria-label="${inside?'Mark waiting':'Mark inside'}: ${esc(x.driverName)} (arrival ${esc(x.entryNumber)})"${!shareAvailable(s)||s.busy?' disabled':''}>${inside?'Mark waiting':'Mark inside'}</button></div></td>`;
+ const inside=x.admitted===true,left=inside&&!!x.departedAt,live=timerAvailable(s);
+ return `<td class="arrival-driver-cell"><span class="arrival-driver-name">${esc(x.driverName)}</span><div class="admission-inline"><span class="admission-chip${left?' departed':inside?' inside':''}">${left?'✓ Left warehouse':inside?'✓ Inside warehouse':'Waiting'}</span><button class="admission-toggle${inside?'':' mark-inside'}" type="button" data-admission-entry="${esc(x.entryNumber)}" aria-label="${inside?'Mark waiting':'Mark inside'}: ${esc(x.driverName)} (arrival ${esc(x.entryNumber)})"${!shareAvailable(s)||s.busy?' disabled':''}>${inside?'Mark waiting':'Mark inside'}</button>${inside&&!left&&live?`<button type="button" class="admission-toggle mark-left" data-left-entry="${esc(x.entryNumber)}" aria-label="Mark left: ${esc(x.driverName)}">Mark left</button>`:''}</div>${inside&&!left&&live?`<span class="warehouse-timer" data-warehouse-clock="${esc(x.entryNumber)}"></span>`:''}</td>`;
 }
 // Parse only against numbers actually present, never expand an arbitrary range.
 function parseShareNumbers(value,rows){
@@ -276,6 +286,7 @@ async function changeArrivalAdmission(role,targets,admitted){
  const items=targets.map(x=>({id:x.id,entryNumber:x.entryNumber,driverId:x.driverId??null,driverName:x.driverName,arrivalTime:x.arrivalTime,admitted:x.admitted,admissionVersion:x.admissionVersion}));
  s.busy=true;s.operation="status";syncArrivalShare(role);
  try{
+  if(targets.some(x=>x.departedAt)&&!admitted&&!await confirmBox("Return this departed driver to waiting? This clears their timer and makes them eligible for entry announcements again.","Mark waiting"))return;
   if(targets.length>1&&!await confirmBox(`Mark ${targets.length} selected drivers as inside the warehouse? Only do this after they have entered.`,"Mark inside"))return;
   if(!current()||!keys.every(k=>s.rows.some(x=>arrivalShareKey(x)===k)))throw Error("The arrival list changed. Refresh and review the selection.");
   shareStatus(s,"Saving warehouse entry status…");
@@ -288,7 +299,7 @@ async function changeArrivalAdmission(role,targets,admitted){
   shareEl(s,"Numbers").value="";
   const confirmed=items.every(item=>s.rows.some(x=>x.id===item.id&&x.admitted===admitted&&x.admissionVersion===item.admissionVersion+1));
   if(!confirmed){shareStatus(s,"The status was saved, but the list changed again. Review the current statuses.","error");return}
-  shareStatus(s,admitted?`Marked ${d.changedCount} ${d.changedCount===1?"driver":"drivers"} inside. Excluded from copy selection.`:`Marked ${d.changedCount} ${d.changedCount===1?"driver":"drivers"} waiting. Available for selection again.`,"success");
+  shareStatus(s,admitted?`Marked ${d.changedCount} ${d.changedCount===1?"driver":"drivers"} inside. 40-minute timers started; excluded from entry selection.`:`Marked ${d.changedCount} ${d.changedCount===1?"driver":"drivers"} waiting. Available for selection again.`,"success");
   if(role==="admin")refreshAudit();
  }catch(e){
   if(!current())return;
@@ -298,6 +309,103 @@ async function changeArrivalAdmission(role,targets,admitted){
   shareStatus(s,`Status update not confirmed: ${e.message} Review the refreshed list before retrying.`,"error");
  }finally{if(s.epoch===epoch){s.busy=false;s.operation=null;syncArrivalShare(role)}}
 }
+/* ---------- V16: authoritative forty-minute warehouse clocks ---------- */
+function timerEl(s,suffix){return $(s.prefix+"Timer"+suffix)}
+function timerAvailable(s){return !!s.timerClock&&shareAvailable(s)&&s.date===localDate()}
+function serverNow(s){return s.timerClock.serverMs+Math.max(0,performance.now()-s.timerClock.received)}
+function driverRemaining(row,now){
+ if(!row.admitted||row.departedAt||!row.admittedAt)return null;
+ const start=Date.parse(row.admittedAt);
+ return Number.isFinite(start)?start+WAREHOUSE_LIMIT_MS-now:null;
+}
+function clockLabel(ms){const seconds=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0")}
+function dueDrivers(s){
+ if(!timerAvailable(s))return [];
+ const now=serverNow(s);
+ return s.rows.filter(r=>{const t=driverRemaining(r,now);return t!==null&&t<=0})
+  .sort((a,b)=>Date.parse(a.admittedAt)-Date.parse(b.admittedAt)||a.entryNumber-b.entryNumber);
+}
+function syncWarehouseTimers(s){
+ const available=timerAvailable(s),panel=timerEl(s,"Panel");
+ panel.hidden=!available;
+ if(!available){
+  timerEl(s,"List").textContent="";timerEl(s,"Copy").disabled=true;timerEl(s,"Preview").value="";timerEl(s,"Preview").hidden=true;
+  timerEl(s,"Status").textContent="";s.timerSignature=null;return;
+ }
+ const now=serverNow(s),byNum=new Map(s.rows.map(x=>[String(x.entryNumber),x]));
+ $(s.body).querySelectorAll("[data-warehouse-clock]").forEach(el=>{
+  const row=byNum.get(el.dataset.warehouseClock),ms=row?driverRemaining(row,now):null;
+  const label=ms===null?"Entry time unknown":ms<=0?"Time up · "+clockLabel(-ms)+" overdue":"Time left · "+clockLabel(ms);
+  el.textContent=label;el.classList.toggle("time-up",ms!==null&&ms<=0);
+  el.classList.toggle("time-unknown",ms===null);
+ });
+ const due=dueDrivers(s),unknown=s.rows.filter(x=>x.admitted&&!x.departedAt&&driverRemaining(x,now)===null).length;
+ const active=s.rows.filter(x=>x.admitted&&!x.departedAt).length;
+ timerEl(s,"Count").textContent=due.length+" time up";
+ timerEl(s,"Count").classList.toggle("time-up",due.length>0);
+ timerEl(s,"Hint").textContent=active+" currently inside"+(unknown?" · "+unknown+" entry time unknown":"")+". Timers start when marked inside.";
+ timerEl(s,"Copy").disabled=s.busy||!due.length;
+ const signature=JSON.stringify(due.map(arrivalShareKey));
+ if(s.timerSignature!==signature){
+  s.timerSignature=signature;
+  timerEl(s,"Preview").value="";timerEl(s,"Preview").hidden=true;
+  timerEl(s,"List").innerHTML=due.map(x=>`<li><span><strong>#${esc(x.entryNumber)}</strong> · ${esc(x.driverName)}</span><button type="button" class="admission-toggle mark-left" data-left-entry="${esc(x.entryNumber)}">Mark left</button></li>`).join("")||'<li class="muted">No drivers have reached 40 minutes.</li>';
+ }
+ timerEl(s,"List").querySelectorAll("button").forEach(b=>b.disabled=s.busy);
+}
+async function markDriverLeft(s,row){
+ if(!timerAvailable(s)||s.busy||!row?.admitted||row.departedAt)return;
+ const epoch=s.epoch,session=s.session,date=s.date;
+ const current=()=>s.epoch===epoch&&s.session===session&&s.date===date&&timerAvailable(s);
+ const snap=arrivalShareKey(row);
+ if(!await confirmBox("Confirm "+row.driverName+" (#"+row.entryNumber+") has left the warehouse?","Mark left")||!current()||!s.rows.some(x=>arrivalShareKey(x)===snap))return;
+ s.busy=true;s.operation="left";syncArrivalShare(s.role);
+ try{
+  const d=await rpc("fo_v16_mark_left",{p_date:date,p_as_admin:s.role==="admin",p_item:{id:row.id,entryNumber:row.entryNumber,driverId:row.driverId??null,driverName:row.driverName,arrivalTime:row.arrivalTime,admissionVersion:row.admissionVersion}},s.role);
+  if(d?.success!==true)throw Error("Departure could not be confirmed.");
+  if(!current())return;
+  await (s.role==="sorter"?loadQueue():loadArrivals());
+  if(current())timerEl(s,"Status").textContent="Departure recorded.";
+  if(s.role==="admin")refreshAudit();
+ }catch(e){if(current()){await (s.role==="sorter"?loadQueue():loadArrivals());if(current())timerEl(s,"Status").textContent=e.message}}
+ finally{if(s.epoch===epoch){s.busy=false;s.operation=null;syncArrivalShare(s.role)}}
+}
+async function copyDueDrivers(s){
+ if(!timerAvailable(s)||s.busy||!dueDrivers(s).length)return;
+ const epoch=s.epoch,session=s.session,date=s.date;
+ const current=()=>s.epoch===epoch&&s.session===session&&s.date===date&&timerAvailable(s);
+ s.busy=true;s.operation="due-copy";syncArrivalShare(s.role);
+ const verified=(async()=>{
+  const ok=await (s.role==="sorter"?loadQueue():loadArrivals());
+  if(!ok||!current())throw Error("Cannot verify the current departure list.");
+  const rows=dueDrivers(s);
+  if(!rows.length)throw Error("No drivers currently have time up.");
+  return rows.map(x=>"#"+x.entryNumber+" — "+String(x.driverName).replace(/[\s\u0000-\u001f\u007f]+/g," ").trim()).join("\n");
+ })();
+ let write=null;
+ if(navigator.clipboard?.write&&typeof ClipboardItem==="function"){
+  const blob=verified.then(t=>new Blob([t],{type:"text/plain"}));blob.catch(()=>{});
+  try{write=navigator.clipboard.write([new ClipboardItem({"text/plain":blob})]);write.catch(()=>{})}catch{}
+ }
+ try{
+  const text=await verified;if(!current())return;let copied=false;
+  if(write)try{await write;copied=true}catch{}
+  if(!current())return;
+  if(!copied&&navigator.clipboard?.writeText)try{await navigator.clipboard.writeText(text);copied=true}catch{}
+  if(!current())return;
+  if(!copied){const field=timerEl(s,"Preview");field.hidden=false;field.value=text;field.focus();field.select();try{copied=document.execCommand("copy")}catch{}}
+  if(current())timerEl(s,"Status").textContent=copied?"Copied driver names and arrival numbers.":"Select and copy the verified names below.";
+ }catch(e){if(current())timerEl(s,"Status").textContent=e.message}
+ finally{if(s.epoch===epoch){s.busy=false;s.operation=null;syncArrivalShare(s.role)}}
+}
+for(const state of Object.values(shareStates)){
+ timerEl(state,"Copy").onclick=()=>copyDueDrivers(state);
+ const handler=e=>{const b=e.target.closest("[data-left-entry]");if(b&&!b.disabled)markDriverLeft(state,state.rows.find(x=>String(x.entryNumber)===b.dataset.leftEntry))};
+ timerEl(state,"List").addEventListener("click",handler);
+ $(state.body).addEventListener("click",handler);
+}
+setInterval(()=>{if(!document.hidden)for(const state of Object.values(shareStates))syncWarehouseTimers(state)},1000);
+
 for(const s of Object.values(shareStates)){
  shareEl(s,"Apply").onclick=()=>{if(!shareAvailable(s)||s.busy)return;try{const {keys,skipped}=parseShareNumbers(shareEl(s,"Numbers").value,s.rows);updateShareSelection(s,keys);if(skipped)shareStatus(s,`${skipped} ${skipped===1?"driver already inside was":"drivers already inside were"} skipped.`)}catch(e){shareStatus(s,e.message,"error")}};
  shareEl(s,"Numbers").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();shareEl(s,"Apply").click()}};
@@ -329,7 +437,7 @@ async function loadQueue(){
   if(d.visible!==true){resetArrivalShare("sorter");$("queueBody").textContent="";$("queueCount").textContent=$("latestNumber").textContent="—";$("queueDate").textContent="Arrival list restricted by supervisor. You can still check in drivers.";return false}
   const rows=d.arrivals.slice().sort((a,b)=>a.entryNumber-b.entryNumber);
   $("queueDate").textContent=d.date+" · Warehouse local time";$("queueCount").textContent=rows.length;$("latestNumber").textContent=rows.length?rows.at(-1).entryNumber:"—";
-  const admissionReady=setArrivalShareRows("sorter",rows,d.date,d.admissionEnabled);
+  const admissionReady=setArrivalShareRows("sorter",rows,d.date,d.admissionEnabled,d);
   if(!admissionReady)$("queueDate").textContent=d.date+" · Install the V15 database update to enable warehouse entry status and sharing.";
   $("queueBody").innerHTML=rows.map(x=>`<tr>${shareCell("sorter",x)}<td>${esc(x.entryNumber)}</td><td>${esc(x.driverId??"Unverified")}</td>${admissionDriverCell("sorter",x)}<td>${esc(clock(x.arrivalTime))}</td></tr>`).join("")||'<tr><td colspan="5">No arrivals yet today.</td></tr>';
   syncArrivalShare("sorter");return true;
@@ -374,7 +482,7 @@ async function loadArrivals(){
  try{
   const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");if(sessions.admin!==s||$("arrivalDate").value!==date||n!==arrivalRequest)return false;
   if(!Array.isArray(d.arrivals))throw Error("Invalid arrival list response.");
-  arrivals=d.arrivals;const admissionReady=setArrivalShareRows("admin",arrivals,date,d.admissionEnabled);renderArrivals();
+  arrivals=d.arrivals;const admissionReady=setArrivalShareRows("admin",arrivals,date,d.admissionEnabled,d);renderArrivals();
   if(!admissionReady)message("adminMessage","Install the V15 database update to enable warehouse entry status and sharing.");return true;
  }catch(e){if(n===arrivalRequest&&sessions.admin===s){resetArrivalShare("admin");arrivals=[];renderArrivals();message("adminMessage",e.message)}return false}
 }
@@ -389,8 +497,8 @@ $("arrivalEditForm").onsubmit=async e=>{e.preventDefault();if(!editTarget||!sess
 $("resetBtn").onclick=async()=>{const s=sessions.admin;if(!s)return;if(!await confirmBox("Reset TODAY’s arrivals (warehouse local date)? All current arrivals will be archived. Drivers can check in again from #1. This affects every phone.","Reset arrivals")||sessions.admin!==s)return;$("resetBtn").disabled=true;try{const d=await rpc("fo_v10_reset",{},"admin");cancelEdit();$("arrivalDate").value=d.date;message("adminMessage",d.count+" arrivals archived. Next arrival starts at #1.","success");await loadAdmin();refreshAudit();loadQueue()}catch(e){message("adminMessage",e.message)}finally{$("resetBtn").disabled=false}};
 function csvCell(v){let s=String(v??"");if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function downloadCsv(rows,name){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-$("exportBtn").onclick=async()=>{const date=$("arrivalDate").value,s=sessions.admin;try{const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");if(sessions.admin!==s)return;downloadCsv([["Arrival No.","Date","Driver ID","Driver Name","Sorter Name","Arrival Time (local)","Arrival Time (ISO)","Status","Warehouse entry"],...(d.arrivals||[]).map(x=>[x.entryNumber,date,x.driverId,x.driverName,x.sorterName,clock(x.arrivalTime),x.arrivalTime,x.driverId===null?"Unverified":"Verified",x.admitted===true?"Inside warehouse":x.admitted===false?"Waiting":"Unavailable"])],"FO_Arrivals_"+date+".csv")}catch(x){message("adminMessage",x.message)}};
-function auditText(x){if(!x)return "—";if("visible" in x)return x.visible?"Visible":"Restricted";return "#"+x.entry_number+" · "+(x.driver_id??"Unverified")+" · "+x.driver_name+" · "+x.sorter_name+" · "+clock(x.checkin_time)+(typeof x.admitted==="boolean"?" · "+(x.admitted?"Inside warehouse":"Waiting"):"")}
+$("exportBtn").onclick=async()=>{const date=$("arrivalDate").value,s=sessions.admin;try{const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");if(sessions.admin!==s)return;downloadCsv([["Arrival No.","Date","Driver ID","Driver Name","Sorter Name","Arrival Time (local)","Arrival Time (ISO)","Status","Warehouse entry"],...(d.arrivals||[]).map(x=>[x.entryNumber,date,x.driverId,x.driverName,x.sorterName,clock(x.arrivalTime),x.arrivalTime,x.driverId===null?"Unverified":"Verified",x.departedAt?"Left warehouse":x.admitted===true?"Inside warehouse":x.admitted===false?"Waiting":"Unavailable"])],"FO_Arrivals_"+date+".csv")}catch(x){message("adminMessage",x.message)}};
+function auditText(x){if(!x)return "—";if("visible" in x)return x.visible?"Visible":"Restricted";return "#"+x.entry_number+" · "+(x.driver_id??"Unverified")+" · "+x.driver_name+" · "+x.sorter_name+" · "+clock(x.checkin_time)+(typeof x.admitted==="boolean"?" · "+(x.departed_at?"Left warehouse":x.admitted?"Inside warehouse":"Waiting"):"")}
 async function refreshAudit(){if($("auditPanel").hidden||!sessions.admin)return;const s=sessions.admin,date=$("auditDate").value;try{const d=await rpc("fo_v10_history",{p_date:date},"admin");if(sessions.admin!==s||$("auditDate").value!==date||$("auditPanel").hidden)return;$("auditBody").innerHTML=(d.events||[]).map(x=>`<tr><td>${esc(x.action)}</td><td>${esc(x.actor)}</td><td>${esc(clock(x.eventTime))}</td><td>${esc(auditText(x.before))}</td><td>${esc(auditText(x.after))}</td></tr>`).join("")||'<tr><td colspan="5">No changes recorded.</td></tr>'}catch(e){message("adminMessage",e.message)}}
 $("auditBtn").onclick=()=>{$("auditPanel").hidden=!$("auditPanel").hidden;if(!$("auditPanel").hidden)refreshAudit();else $("auditBody").textContent=""};
 $("auditExport").onclick=async()=>{const s=sessions.admin,date=$("auditDate").value;try{const d=await rpc("fo_v10_history",{p_date:date},"admin");if(sessions.admin!==s)return;downloadCsv([["Date","Action","Changed by","Event time","Before record","After record"],...(d.events||[]).map(x=>[date,x.action,x.actor,x.eventTime,JSON.stringify(x.before),JSON.stringify(x.after)])],"FO_Audit_"+date+".csv")}catch(e){message("adminMessage",e.message)}};
@@ -467,12 +575,31 @@ document.querySelectorAll(".admin-section").forEach(b=>b.onclick=()=>setAdminSec
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>setAdminSection(b.dataset.go));
 $("arrivalSearch").oninput=renderArrivals;$("refreshArrivals").onclick=loadArrivals;
 $("auditDate").value=localDate();$("auditDate").onchange=()=>{ $("auditBody").textContent="";if(!$("auditPanel").hidden)refreshAudit()};
-async function checkAdminTimeout(){
- const s=sessions.admin;if(!s)return;
- if(Date.now()-lastActive>=ADMIN_IDLE_MS||Date.now()-(s.adminStartedAt||0)>=ADMIN_MAX_MS){
-  const reason=Date.now()-(s.adminStartedAt||0)>=ADMIN_MAX_MS?"the maximum session duration":"15 minutes of inactivity";
-  await logout("admin");if(!sessions.admin)message("adminMessage","Signed out after "+reason+".");
- }
+async function expireSession(role,s){
+ if(sessions[role]!==s)return;
+ const dual=s.dual===true;
+ await logout(role);
+ if(!sessions[role])message(role==="admin"?"adminMessage":"checkinMessage","Session expired. Please sign in again.");
+ if(dual){const other=role==="admin"?"sorter":"admin";if(!sessions[other])message(other==="admin"?"adminMessage":"checkinMessage","Session expired. Please sign in again.")}
+}
+async function checkSessionTimeouts(){
+ for(const role of ["admin","sorter"]){const s=sessions[role];if(s?.idleDeadline&&Date.now()>=s.idleDeadline)await expireSession(role,s)}
+}
+// Only trusted human activity extends the backend session. Background queue
+// polling, token refreshes, timer ticks and page restoration never do so.
+const activitySends=new WeakMap();
+function recordActivity(e){
+ if(!e.isTrusted||document.hidden)return;
+ const role=$("supervisorView").hidden?"sorter":"admin",s=sessions[role];
+ if(!s?.idleDeadline)return;
+ if(Date.now()>=s.idleDeadline){expireSession(role,s);return}
+ const prev=activitySends.get(s)||0;
+ if(Date.now()-prev<15000)return;
+ activitySends.set(s,Date.now());
+ rpc("fo_v16_touch_session",{},role).then(info=>{
+  if(sessions[role]!==s)return;
+  applySessionInfo(s,info);if(sessions.sorter===s)persist("sorter");
+ }).catch(e=>{if(sessions[role]===s&&!e.network)message(role==="sorter"?"checkinMessage":"adminMessage",e.message)});
 }
 
 /* ---------- Reports: server-filtered date ranges and complete paginated export ---------- */
@@ -627,15 +754,15 @@ function clearAdminExtras(){
 }
 
 /* ---------- Restore, connectivity, timers ---------- */
-async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;stored.restoring=true;sessions.sorter=stored;const d=await rpc("fo_v13_profile",{},"sorter");if(d.canAdmin||d.needsPasswordChange){clearSession("sorter");message("checkinMessage","Your account access was updated. Sign in again.");return}if(!d.canSort||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);delete stored.restoring;persist("sorter");showSession("sorter")}catch(e){if(e.network){sessions.sorter=null;message("checkinMessage","Cannot verify your session. Reconnect and try again.");return}clearSession("sorter")}}
+async function restore(){try{const stored=JSON.parse(localStorage.getItem(key)||"null");if(!stored?.token||!stored.refreshToken)return;stored.restoring=true;sessions.sorter=stored;const d=await rpc("fo_v13_profile",{},"sorter");if(d.canAdmin||d.needsPasswordChange){clearSession("sorter");message("checkinMessage","Your account access was updated. Sign in again.");return}if(!d.canSort||!d.displayName)throw Error("Invalid session");Object.assign(stored,d);const info=await rpc("fo_v16_session_status",{},"sorter");if(sessions.sorter!==stored)return;applySessionInfo(stored,info);delete stored.restoring;persist("sorter");showSession("sorter")}catch(e){if(e.network){sessions.sorter=null;message("checkinMessage","Cannot verify your session. Reconnect and try again.");return}clearSession("sorter")}}
 function updateConnection(){const off=navigator.onLine===false;$("offlineBanner").hidden=!off;$("connection").textContent=!ready?"Backend not connected":off?"Offline":"Backend configured"}
 window.addEventListener("online",()=>{updateConnection();if(sessions.sorter)loadQueue();if(sessions.admin&&!$("arrivalsScreen").hidden)loadArrivals()});window.addEventListener("offline",()=>{updateConnection();resetArrivalShare("sorter");resetArrivalShare("admin");$("queueContent").hidden=true;$("queueBody").textContent="";queueRequest++;arrivalRequest++});
 updateConnection();if(ready&&!recoveryToken)restore();
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkAdminTimeout();if(sessions.sorter&&!$("checkinView").hidden){$("queueContent").hidden=true;loadQueue()}if(sessions.admin&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden)loadArrivals()}});
-setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("checkinView").hidden)loadQueue()},15000);
-/* Supervisor idle sign-out */
-let lastActive=Date.now();
-["click","keydown","touchstart","input"].forEach(ev=>document.addEventListener(ev,()=>{lastActive=Date.now()},{passive:true}));
-setInterval(async()=>{await checkAdminTimeout()},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkSessionTimeouts();if(sessions.sorter&&!$("checkinView").hidden){$("queueContent").hidden=true;loadQueue()}if(sessions.admin&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden)loadArrivals()}});
+setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("checkinView").hidden&&!shareStates.sorter.busy)loadQueue()},15000);
+/* Role-based idle sign-out, with passive live refresh for both roles. */
+["pointerdown","keydown","input","click"].forEach(ev=>document.addEventListener(ev,recordActivity,{passive:true,capture:true}));
+setInterval(checkSessionTimeouts,5000);
+setInterval(()=>{if(sessions.admin&&!document.hidden&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden&&adminSection==="live"&&!shareStates.admin.busy&&$("arrivalEditForm").hidden)loadArrivals()},15000);
 /* Move the arrival-date field forward after midnight */
 setInterval(()=>{const t=localDate();if(t===lastToday)return;const follow=$("arrivalDate").value===lastToday;lastToday=t;if(follow||adminSection==="live"){resetArrivalShare("admin");$("arrivalDate").value=t;if(sessions.admin){cancelEdit();loadArrivals()}}},60000);
