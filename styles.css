@@ -82,3 +82,70 @@ select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .timer-list{list-style:none;margin:0;padding:0;max-height:200px;overflow:auto}.timer-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--border);padding:6px 1px;font-size:13px}.timer-list li span{overflow-wrap:anywhere;min-width:0}
 .timer-list li button{flex-shrink:0}.timer-copy{width:fit-content;font-size:12px;min-height:32px;padding:5px 9px;color:var(--red);border-color:var(--red)}
 .warehouse-timer-panel textarea{width:100%;resize:vertical}.warehouse-timer-panel p{margin:0}.warehouse-timer-panel [role="status"]:empty{display:none}.admission-toggle.mark-left::before{content:"↗"}.admission-toggle.mark-left{color:var(--accent);border-color:var(--border);background:var(--surface)}
+
+/* V17 — separate arrival workspace and touch-first, responsive arrival cards */
+.checkin-layout{grid-template-columns:minmax(0,1fr);max-width:620px;margin:0 auto}
+.checkin-role-label{margin:-14px 0 20px}
+.arrival-shortcut{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:62px;text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--active);color:var(--active-text);padding:12px 15px;margin:12px 0 4px}
+.arrival-shortcut strong,.arrival-shortcut small{display:block}.arrival-shortcut strong{font-size:15px}.arrival-shortcut small{font-size:12px;font-weight:500;line-height:1.4;margin-top:3px;color:var(--muted)}.arrival-shortcut>span:last-child{font-size:23px;font-weight:700;flex:none}
+.arrival-page{width:100%}.arrival-page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}.arrival-page-heading h2{margin:0}.arrival-page-heading p{margin:3px 0}.arrival-page-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.arrival-page-actions button{min-height:44px}
+.arrival-filters{display:flex;align-items:center;gap:10px;margin:14px 0 6px;flex-wrap:wrap}.arrival-filters input{flex:1 1 200px;min-width:0;width:auto}.arrival-filters select{flex:0 1 220px;min-width:0;width:auto}.arrival-results{margin:3px 0 10px;font-size:12px}
+details.arrival-share,details.warehouse-timer-panel{display:block;margin:10px 0}
+details.arrival-share:not([open])>:not(summary),details.warehouse-timer-panel:not([open])>:not(summary){display:none!important}
+.arrival-tool-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;min-height:44px;flex-wrap:nowrap}
+.arrival-tool-summary::-webkit-details-marker{display:none}.arrival-tool-summary::after{content:"+";width:25px;height:25px;display:grid;place-items:center;border:1px solid var(--border);border-radius:7px;flex-shrink:0;font-size:18px;font-weight:650;color:var(--muted)}details[open]>.arrival-tool-summary::after{content:"−"}.arrival-tool-summary>div{flex:1;min-width:0}.arrival-tool-summary h3{line-height:1.3}.arrival-tool-summary .eyebrow{font-size:10px}
+details[open]>.arrival-tool-summary{margin-bottom:10px}
+.mobile-prefix,.mobile-select-label{display:none}
+.queue .arrival-card-wrap{max-height:none}.arrival-card-wrap{overflow:visible;max-height:none}.arrival-card-table{min-width:0;width:100%}.arrival-card-table th{position:static}.arrival-card-table td{overflow-wrap:anywhere}
+.arrival-card-table tr.departed-row{background:var(--surface)}.arrival-card-table tr.departed-row:hover{background:var(--soft)}
+.arrival-quick-actions{position:sticky;bottom:8px;z-index:5;align-items:center;display:flex;gap:8px;flex-wrap:wrap;padding:10px;background:var(--surface);border:1px solid var(--border);box-shadow:0 4px 20px #0002;border-radius:12px;margin:12px 0 0}.arrival-quick-actions span{font-size:12px;font-weight:750;color:var(--active-text);flex:1}.arrival-quick-actions button{font-size:13px;min-height:44px}.arrival-quick-actions .share-copy{background:var(--accent);color:white;border-color:var(--accent)}
+/* Both Co-ordinator and Supervisor live/history lists share the same card geometry. */
+@media(max-width:900px){
+ .arrival-card-wrap,.queue .arrival-card-wrap{overflow:visible;max-height:none;border:0;border-radius:0}
+ .arrival-card-table,.arrival-card-table tbody{display:block;width:100%;min-width:0}
+ .arrival-card-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+ .arrival-card-table tbody{display:grid;gap:11px}
+ .arrival-card-table tr.arrival-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"num select" "driver driver" "id time";gap:9px 12px;border:1px solid var(--border);border-radius:13px;padding:13px;background:var(--surface);box-shadow:0 2px 8px #00000008;min-width:0;align-items:center}
+ .arrival-card-table.admin-arrival-cards tr.arrival-card{grid-template-areas:"num select" "driver driver" "id time" "staff staff" "edit edit"}
+ .arrival-card-table tr.admitted-row{border-color:var(--green);background:var(--green-bg)}
+ .arrival-card-table tr.share-selected{border-color:var(--focus);background:var(--active);box-shadow:0 0 0 1px var(--focus)}
+ .arrival-card-table tr.departed-row{border-color:var(--border);background:var(--soft)}
+ .arrival-card-table tr.arrival-card td{padding:0;min-width:0;border:0;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+ .arrival-card-table .card-number{grid-area:num;color:var(--active-text);font-size:15px!important;font-weight:850}
+ .arrival-card-table .mobile-prefix{display:inline;font-size:12px;margin-right:2px;color:var(--muted);font-weight:650}
+ .arrival-card-table .card-select{grid-area:select;justify-self:end;width:auto!important;min-width:0!important}
+ .arrival-card-table .card-select label{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:3px 5px;margin:0;font-weight:600;font-size:12px;color:var(--muted)}
+ .arrival-card-table .card-select input{width:24px;height:24px}.mobile-select-label{display:inline}
+ .arrival-card-table .arrival-driver-cell{grid-area:driver;display:block!important}
+ .arrival-card-table .arrival-driver-name{font-size:17px;line-height:1.4;overflow-wrap:anywhere;margin:0 0 5px;color:var(--text)}
+ .arrival-card-table .card-driverid{grid-area:id}.arrival-card-table .card-time{grid-area:time}.arrival-card-table .card-coordinator{grid-area:staff}
+ .arrival-card-table [data-label]::before{content:attr(data-label);display:block;font-size:11px;line-height:1.4;color:var(--muted);font-weight:650;margin:0 0 2px}
+ .arrival-card-table .admission-inline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px;align-items:stretch}
+ .arrival-card-table .admission-chip{grid-column:1/-1;justify-self:start;padding:4px 9px;white-space:normal;font-size:12px}
+ .arrival-card-table .admission-toggle{width:100%;min-height:44px;padding:7px 5px;font-size:13px;line-height:1.2;white-space:normal;border-radius:8px;overflow-wrap:anywhere}
+ .arrival-card-table .admission-toggle:last-child:nth-child(2){grid-column:1/-1}
+ .arrival-card-table .admission-toggle.mark-inside{color:var(--green);border:1px solid var(--green);font-weight:800}
+ .arrival-card-table .admission-toggle.mark-left{color:white;background:var(--accent);border-color:var(--accent);font-weight:800}
+ .arrival-card-table .admission-toggle::after,.timer-list .admission-toggle::after{display:none}
+ .arrival-card-table .warehouse-timer{margin-top:8px;font-size:13px;padding:5px 9px;white-space:normal}
+ .arrival-card-table .card-edit{grid-area:edit;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:2px}
+ .arrival-card-table .card-edit button{min-height:44px;font-size:13px;padding:7px}
+ .arrival-card-table tr.arrival-empty{display:block;padding:15px;border:1px solid var(--border);border-radius:12px}.arrival-card-table tr.arrival-empty td{display:block;padding:0;border:0}
+ .timer-list{max-height:none;overflow:visible}.timer-list li{gap:10px;align-items:center;font-size:14px}.timer-list .mark-left{min-height:44px;font-size:13px;padding:7px 11px;color:white;background:var(--accent);border-color:var(--accent)}
+ .timer-copy,.share-actions button,.share-actions .share-mark{min-height:44px}
+}
+@media(max-width:500px){
+ main{padding:0 10px;margin:16px auto}.intro{margin-bottom:15px}.intro h1{font-size:28px}.intro div{font-size:13px}
+ .arrival-page{padding:13px}.arrival-page-heading{gap:8px}.arrival-page-actions{width:100%;display:grid;grid-template-columns:1fr 1fr}.arrival-page-actions button{min-width:0}
+ header{padding:10px 12px;gap:8px}header .tab{min-height:44px;padding:8px 5px;font-size:12px;white-space:normal}
+ .arrival-page .stats{margin:10px 0;gap:8px}.arrival-page .stats div{padding:10px}.arrival-page .stats strong{font-size:24px}
+ .arrival-filters{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.arrival-filters input,.arrival-filters select{width:100%;max-width:100%;min-height:44px}
+ .arrival-tool-summary .eyebrow{letter-spacing:.8px}.arrival-tool-summary h3{font-size:15px}.arrival-tool-summary .timer-count,.arrival-tool-summary .share-count{font-size:11px}
+ .arrival-quick-actions{bottom:calc(6px + env(safe-area-inset-bottom,0px));gap:6px;padding:8px}.arrival-quick-actions span{flex:1 0 100%;text-align:center}.arrival-quick-actions button{flex:1 1 0;min-width:0;font-size:12px;padding:7px}
+}
+.arrival-quick-feedback{flex-basis:100%;margin:0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}.arrival-quick-feedback:empty{display:none}
+@media(min-width:901px){.arrival-card-wrap{overflow-x:auto}}
+
+/* V17.1 — compact, touch-friendly announcement preference. */
+.announcement-option{min-height:44px;display:flex;align-items:center;gap:9px;margin:8px 0 1px;font-size:13px}
+.announcement-option input{width:20px;height:20px;min-height:20px;flex:none}
