@@ -1007,7 +1007,7 @@ function routeCompactIcon(action){
  const shapes={
   arrive:'<path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M19 8v6m-3-3h6"/>',
   inside:'<path d="M10 17l5-5-5-5M15 12H3M15 3h5a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-5"/>',
-  left:'<path d="M10 17l5-5-5-5M4 12h11M4 3H3a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h5"/><path d="M8 3h5a1 1 0 0 1 1 1v2m0 12v2a1 1 0 0 1-1 1H8"/>',
+  left:'<path d="M9 21H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5"/><path d="M10 12h11m-4-4 4 4-4 4"/>',
   edit:'<path d="m13.5 6.5 4 4m-12 8 1.1-4.6L17 3.5a2.8 2.8 0 0 1 4 4L10.1 18.4l-4.6 1.1Z"/><path d="M4 21h16"/>',
   assign:'<path d="M18 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/>'
  };
@@ -1033,13 +1033,13 @@ function renderRoster(surface){
  }
  $(p+"Body").innerHTML=rows.map(x=>{
   const status=routeRowStatus(x),i=index.get(x),busy=routeMarkPending.size>0,name=x.driverName||"Unassigned route";
-  const btn=(action,label,cls,title)=>'<button type="button" class="route-inline-control '+cls+'" data-route-list-action="'+action+'" data-route-list-index="'+i+'" '+(busy?'disabled ':'')+'title="'+esc(title)+'" aria-label="'+esc(title+": "+name)+'">'+routeCompactLabel(action,label)+'</button>';
+  const btn=(action,label,cls,title,icon=action)=>'<button type="button" class="route-inline-control '+cls+'" data-route-list-action="'+action+'" data-route-list-index="'+i+'" '+(busy?'disabled ':'')+'title="'+esc(title)+'" aria-label="'+esc(title+": "+name)+'">'+routeCompactLabel(icon,label)+'</button>';
   const badge='<span class="route-status route-status-'+status+'">'+({inside:"Inside",left:"Left",waiting:"Waiting","not-arrived":"Not arrived",unassigned:"Unassigned"}[status])+'</span>';
   let mark=badge;
   if(st.canMark&&x.actionKey){
-   if(status==="not-arrived")mark=btn("arrive","Arrive","route-arrive-small","Register arrival number")+btn("inside","Mark inside","route-mark-here","Register arrival and mark inside warehouse");
-   else if(status==="waiting")mark=btn("inside","Mark inside","route-mark-here","Mark inside warehouse and start the 40-minute timer");
-   else if(status==="inside")mark='<span class="route-status route-status-inside route-status-wide">Inside</span><span class="route-status route-clock" data-route-clock="'+i+'" aria-label="Inside warehouse">Inside</span>'+btn("left","Leave","route-leave-small","Mark left warehouse");
+   if(status==="not-arrived")mark=btn("inside","Arrive","route-arrive-small","Register arrival and mark inside warehouse","arrive");
+   else if(status==="waiting")mark=btn("inside","Arrive","route-arrive-small","Mark inside warehouse (keep arrival number)","arrive");
+   else if(status==="inside")mark='<span class="route-status route-status-inside route-status-wide">Inside</span><span class="route-status route-clock" data-route-clock="'+i+'" aria-label="Inside warehouse">Inside</span>'+btn("left","Exit","route-leave-small","Exit warehouse");
   }
   const actionName=x.rowKind==="unassigned"?"Assign":"Edit";
   const edit=canEdit?'<button type="button" class="route-inline-control route-edit-small" data-route-list-edit="'+i+'" title="'+actionName+'" aria-label="'+(x.rowKind==="unassigned"?"Assign driver to ":"Edit route ")+esc(x.routeId)+'">'+routeCompactLabel("edit",actionName)+'</button>':"";
@@ -1143,7 +1143,7 @@ function openRouteListEdit(x,surface="main"){
  const t=routeListEditTarget={s:sessions.admin,date:st.date,kind:x.rowKind,surface,driverId:x.driverId??null,arrivalId:x.arrivalId??null,routeId:x.routeId,version:x.version};
  $("routeListEditLabel").textContent=(x.driverName||"Unassigned")+" · "+x.routeId;
  $("routeListEditDriver").required=x.driverId!=null;$("routeListEditDriver").value=x.driverId??"";
- $("routeListEditRoute").value=x.routeId;hide("routeListEditMessage");updateRouteListDriverHint();$("routeListEditDialog").showModal();$("routeListEditDriver").focus?.();
+ $("routeListEditRoute").value=x.routeId;$("routeListRemove").disabled=false;hide("routeListEditMessage");updateRouteListDriverHint();$("routeListEditDialog").showModal();$("routeListEditDriver").focus?.();
  // Refresh approved master list for the inline lookup, never for a coordinator.
  api("/api/admin/drivers",{},"admin").then(d=>{if(sessions.admin===t.s&&routeListEditTarget===t){drivers=d.drivers||[];updateRouteListDriverHint()}}).catch(()=>{});
 }
@@ -1154,7 +1154,7 @@ $("routeListEditForm").onsubmit=async e=>{
  const st=rosterContext(t.surface);if(!st.visible||!st.canEdit||st.role!=="admin"||st.date!==t.date)return;
  const did=normId($("routeListEditDriver").value)||null,rid=normId($("routeListEditRoute").value);
  if(!FO_ROUTES.validRoute(rid)||(did&&!FO_ROUTES.validId(did))||(!did&&t.kind==="driver")){message("routeListEditMessage","Enter a valid route and active Driver ID.");return}
- routeListSaving=true;$("routeListEditSave").disabled=true;
+ routeListSaving=true;$("routeListEditSave").disabled=$("routeListRemove").disabled=true;
  try{
   const d=await rpc("fo_v19_edit_assignment",{p_date:t.date,p_kind:t.kind,p_driver_id:t.driverId,p_arrival_id:t.arrivalId,p_route_id:t.routeId,p_version:t.version,p_new_driver_id:did,p_new_route_id:rid},"admin");
   if(sessions.admin!==t.s)return;
@@ -1162,7 +1162,28 @@ $("routeListEditForm").onsubmit=async e=>{
   if(adminRosterVisible())await loadRoutesAdmin();
   if(sessions.admin===t.s&&rosterContext(t.surface).visible)message(st.prefix+"Message",d.routeConflict?"Assignment saved. Warning: another driver has this route.":"Assignment saved. Other pages will use the updated assignment.","success");
  }catch(e){if(sessions.admin===t.s&&routeListEditTarget===t)message("routeListEditMessage",e.message)}
- finally{routeListSaving=false;$("routeListEditSave").disabled=false}
+ finally{routeListSaving=false;$("routeListEditSave").disabled=$("routeListRemove").disabled=false}
+};
+
+// Remove the original selected route, never an unsaved code in the edit field.
+$("routeListRemove").onclick=async()=>{
+ const t=routeListEditTarget;if(!t||routeListSaving||sessions.admin!==t.s)return;
+ const st=rosterContext(t.surface);
+ if(!st.visible||!st.canEdit||st.role!=="admin"||st.date!==t.date)return;
+ routeListSaving=true;$("routeListEditSave").disabled=$("routeListRemove").disabled=true;
+ try{
+  const confirmed=await confirmBox("Remove route "+t.routeId+" from today's Route List? All assignments to this route will be removed for today only. Driver accounts, arrival numbers, warehouse status and timers will be kept. The route will stay removed if the same sheet is re-uploaded.","Remove route");
+  const current=rosterContext(t.surface);
+  if(!confirmed||sessions.admin!==t.s||routeListEditTarget!==t||!current.visible||!current.canEdit||current.role!=="admin"||current.date!==t.date)return;
+  const d=await rpc("fo_v20_3_remove_route",{p_date:t.date,p_kind:t.kind,p_driver_id:t.driverId,p_arrival_id:t.arrivalId,p_route_id:t.routeId,p_version:t.version},"admin");
+  if(d?.success!==true||d.routeId!==t.routeId||d.date!==t.date)throw Error("Route removal could not be confirmed. Refresh the list.");
+  if(sessions.admin!==t.s)return;
+  closeRouteListEdit();clearRoutePreview();if(reportQuery)invalidateReport();
+  await refreshRouteSurfaces();
+  if(adminRosterVisible())await loadRoutesAdmin();
+  if(sessions.admin===t.s&&rosterContext(t.surface).visible)message(st.prefix+"Message","Route "+t.routeId+" removed for today. Arrival records preserved.","success");
+ }catch(e){if(sessions.admin===t.s&&routeListEditTarget===t)message("routeListEditMessage",e.message)}
+ finally{routeListSaving=false;$("routeListEditSave").disabled=$("routeListRemove").disabled=false}
 };
 
 /* ---------- Restore, connectivity, timers ---------- */

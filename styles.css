@@ -554,3 +554,13 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
  .route-head-full{display:none}
  .route-head-short{display:inline}
 }
+
+/* V20.2: one Arrive/Exit action on the Route List, separate from Arrival List controls. */
+.route-row-actions .route-leave-small{background:var(--red-bg);color:var(--red);border-color:var(--red);font-weight:750}
+.route-row-actions .route-leave-small:hover:not(:disabled){background:var(--red);color:var(--surface);border-color:var(--red)}
+.route-mobile-key .route-key-left{color:var(--red)}
+
+/* V20.3: destructive action is only in the privileged edit dialog, not each row. */
+.route-remove-section{border-top:1px solid var(--border);margin-top:12px;padding-top:12px;display:grid;gap:5px}
+#routeListRemove{background:var(--red-bg);color:var(--red);border-color:var(--red);min-height:44px;font-weight:750;width:100%}
+.route-remove-section p{margin:0}
