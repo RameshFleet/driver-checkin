@@ -363,3 +363,95 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
  #adminRouteListCount{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
  .v19-roster-heading{font-size:16px}
 }
+
+/* V20 — one compact desktop row, one horizontal action strip per phone row.
+   Replaces the previous stacked name / duplicate ID / route / controls / timer. */
+.v20-arrival-identity{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.v20-arrival-identity .arrival-driver-name{display:inline;font-size:13px;line-height:1.25;margin:0;overflow-wrap:anywhere}
+.v20-arrival-identity .route-badge{white-space:normal;overflow-wrap:anywhere}
+.v20-mobile-meta{display:none}
+.v20-arrival-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0;min-width:0}
+.v20-arrival-actions .warehouse-timer{margin:0;font-size:11px;padding:3px 5px;white-space:nowrap}
+.v20-arrival-actions .admission-chip{margin:0;font-size:11px;white-space:nowrap}
+.v20-arrival-actions button{min-height:32px;padding:4px 8px;font-size:11px;line-height:1;white-space:nowrap;margin:0;border-radius:7px}
+.v20-arrival-actions .mark-left,.route-leave-small{color:var(--accent);border-color:var(--accent);font-weight:750}
+.arrival-card-table td,.arrival-card-table th{padding:7px 8px}
+.arrival-card-table .card-number{font-weight:800}
+.arrival-card-table .card-driverid,.arrival-card-table .card-time,.arrival-card-table .card-coordinator{white-space:nowrap}
+.arrival-card-table .card-status{min-width:0}
+.arrival-card-table .arrival-driver-cell{min-width:120px}
+.arrival-card-table .card-status .admission-toggle::after{display:none}
+.route-arrive-small{color:var(--active-text);border-color:var(--border);background:var(--active)}
+.route-status.route-clock{font-variant-numeric:tabular-nums;background:var(--green-bg);color:var(--green);white-space:nowrap}
+.route-status.route-clock.time-up{background:var(--red-bg);color:var(--red)}
+.v20-import-notice{padding:7px 9px;font-size:12px;margin:5px 0}
+.route-list-heading p{line-height:1.2}
+.route-row-actions{gap:4px}
+.route-row-actions button{min-height:40px;padding:5px 8px;font-size:11px}
+@media(min-width:901px){
+ .arrival-card-table{width:100%;table-layout:auto}
+ .arrival-card-table .card-status{width:42%}
+ .arrival-card-table .card-driverid{width:9%}
+ .arrival-card-table .card-time{width:11%}
+ .arrival-card-table .card-coordinator{max-width:150px;white-space:normal}
+ .arrival-card-table .arrival-driver-cell{width:auto}
+ .arrival-card-table .card-number{width:5%}
+}
+@media(max-width:900px){
+ /* Keep the identity on the first line and use full remaining width for actions.
+    Longer names wrap naturally; controls wrap only when a phone is too narrow. */
+ .arrival-card-table tr.arrival-card,.arrival-card-table.admin-arrival-cards tr.arrival-card{
+  grid-template-columns:32px minmax(0,1fr) 30px;
+  grid-template-areas:"number driver select" "number actions actions";
+  align-items:center;gap:2px 5px;padding:5px 3px
+ }
+ .arrival-card-table .arrival-driver-cell{grid-area:driver;padding:0;min-width:0}
+ .arrival-card-table .card-status{grid-area:actions;padding:0;min-width:0}
+ .arrival-card-table .card-number{align-self:start;padding-top:5px}
+ .arrival-card-table .card-select{align-self:start}
+ .arrival-card-table .card-select label{min-height:38px}
+ .v20-arrival-identity{gap:4px}
+ .v20-arrival-identity .arrival-driver-name{font-size:13px;line-height:1.2}
+ .v20-arrival-identity .route-badge{font-size:10px;padding:1px 4px;margin:0}
+ .v20-mobile-meta{display:block;font-size:10px;color:var(--muted);line-height:1.2;margin-top:2px;overflow-wrap:anywhere}
+ .arrival-card-table .v20-arrival-actions{gap:3px;margin:0;padding:0;width:100%}
+ .arrival-card-table .v20-arrival-actions button{min-height:40px;padding:4px 6px;font-size:11px;line-height:1.1;white-space:nowrap}
+ .arrival-card-table .v20-arrival-actions .admission-chip,.arrival-card-table .v20-arrival-actions .warehouse-timer{font-size:10px;min-height:23px;padding:3px 4px;margin:0;white-space:nowrap}
+ .arrival-card-table .v20-arrival-actions .warehouse-timer{font-variant-numeric:tabular-nums}
+ .arrival-card-table .v20-arrival-actions .admission-toggle{width:auto;min-height:40px}
+ .arrival-page .arrival-filters{gap:4px}
+ .arrival-page-heading{margin-bottom:4px}
+ /* Mobile route roster: keep route and number at left/top, with the full
+    driver column plus action area available for the touch-sized buttons. */
+ .route-list-table thead,.route-list-table tbody{display:block;width:100%}
+ .route-list-table thead{position:sticky;top:calc(var(--fo-mobile-header-height) + 48px);z-index:2;background:var(--soft)}
+ #adminRouteListContent .route-list-table thead{top:var(--fo-mobile-header-height)}
+ .route-list-table thead tr{display:grid;grid-template-columns: minmax(54px,18%) minmax(0,1fr) 48px}
+ .route-list-table thead th{width:auto!important;position:static;display:block;min-width:0;padding:2px 4px}
+ .route-list-table thead th:last-child{display:none}
+ .route-list-table tbody tr:has(.route-code-cell){display:grid;grid-template-columns:minmax(54px,18%) minmax(0,1fr) 48px;grid-template-areas:"code name number" "code actions actions";gap:0 4px;align-items:center;border-top:1px solid var(--border);padding:4px}
+ .route-list-table tbody td{border:0;padding:0;min-width:0;line-height:1.2}
+ .route-list-table .route-code-cell{grid-area:code;font-size:12px;padding-right:3px}
+ .route-list-table .route-name-cell{grid-area:name;font-size:12px;overflow-wrap:anywhere}
+ .route-list-table .route-arrival-cell{grid-area:number;font-size:12px;text-align:right}
+ .route-list-table .route-list-edit-cell{grid-area:actions}
+ .route-list-table .route-list-driver-id{display:inline;margin-left:4px;font-size:10px}
+ .route-list-table .route-row-actions{padding:2px 0 0;gap:3px}
+ .route-list-table .route-row-actions button{min-height:40px;font-size:11px;line-height:1.1;padding:4px 7px;white-space:nowrap}
+ .route-list-table .route-status{white-space:nowrap;font-size:10px;padding:3px 5px}
+ .route-list-table tbody tr:has(.route-list-empty){display:block}
+ .route-list-table .route-list-empty{display:block}
+}
+@media(max-width:380px){
+ .arrival-card-table .v20-arrival-actions button{font-size:10px;padding:4px 5px}
+ .arrival-card-table .v20-arrival-actions{gap:2px}
+ .arrival-card-table tr.arrival-card,.arrival-card-table.admin-arrival-cards tr.arrival-card{grid-template-columns:28px minmax(0,1fr) 28px}
+ .route-list-table .route-row-actions button{font-size:10px;padding:4px 5px}
+}
+.v20-short-label{display:none}
+@media(max-width:900px){
+ .v20-full-label{display:none}
+ .v20-short-label{display:inline}
+ .arrival-card-table .v20-arrival-actions button,.arrival-card-table .v20-arrival-actions .admission-toggle{min-height:44px}
+ .route-list-table .route-row-actions button{min-height:44px}
+}
