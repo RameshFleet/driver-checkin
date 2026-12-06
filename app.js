@@ -25,8 +25,63 @@ function initTheme(){let t=null;try{t=localStorage.getItem(themeKey)||localStora
 $("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"light":"dark";applyTheme(t);try{localStorage.setItem(themeKey,t)}catch{}};
 initTheme();
 
+/* ---------- V21: conditional automatic list refresh ---------- */
+// Keep only the last authorized response per visible surface in memory.
+// Never put driver data or revision tokens into local/session storage.
+const pollSnapshots=new Map();
+let conditionalPollAvailable=true;
+function clearPollSlot(slot){pollSnapshots.delete(slot)}
+function clearPollRole(role){for(const [slot,x] of pollSnapshots)if(x.role===role)pollSnapshots.delete(slot)}
+async function readListSnapshot(slot,view,date,role,passive,fullRead){
+ if(passive!==true||!conditionalPollAvailable){clearPollSlot(slot);return fullRead()}
+ const session=sessions[role];if(!session)throw Error("Please sign in.");
+ const scope=JSON.stringify([view,date,role]),previous=pollSnapshots.get(slot);
+ const cached=previous?.session===session&&previous.scope===scope&&previous.data?previous:null;
+ const ticket={session,scope,role};
+ pollSnapshots.set(slot,ticket);
+ try{
+  let r;
+  try{r=await rpc("fo_v21_poll",{p_view:view,p_date:date,p_as_admin:role==="admin",p_revision:cached?.revision??null},role)}
+  catch(e){
+   // A missing optional migration alone falls back to the original
+   // guarded read. Network/auth/server errors must never show cached data.
+   if(e.code==="PGRST202"){
+    conditionalPollAvailable=false;
+    if(pollSnapshots.get(slot)===ticket)clearPollSlot(slot);
+    if(sessions[role]!==session)throw Error("Session changed.");
+    return fullRead();
+   }
+   throw e;
+  }
+  if(sessions[role]!==session)throw Error("Session changed.");
+  if(!r||typeof r.revision!=="string"||!/^[0-9a-f]{32}$/.test(r.revision)||typeof r.unchanged!=="boolean")
+   throw Error("Invalid list refresh response. Refresh again.");
+  let data;
+  if(r.unchanged){
+   if(pollSnapshots.get(slot)!==ticket||!cached||r.revision!==cached.revision||cached.data.visible===false)
+    throw Error("List refresh could not be verified. Refresh again.");
+   if(Object.prototype.hasOwnProperty.call(cached.data,"serverTime")){
+    if(typeof r.serverTime!=="string"||!Number.isFinite(Date.parse(r.serverTime)))
+     throw Error("Invalid server clock. Refresh again.");
+    data={...cached.data,serverTime:r.serverTime};
+   }else data=cached.data;
+  }else{
+   if(!r.data||typeof r.data!=="object"||Array.isArray(r.data))
+    throw Error("Invalid list refresh response. Refresh again.");
+   data=r.data;
+  }
+  // Do not cache restricted responses or let an older request repopulate
+  // a slot cleared by navigation, logout or a newer full refresh.
+  if(pollSnapshots.get(slot)===ticket){
+   if(data.visible===false)clearPollSlot(slot);
+   else pollSnapshots.set(slot,{session,scope,role,revision:r.revision,data});
+  }
+  return data;
+ }catch(e){if(pollSnapshots.get(slot)===ticket)clearPollSlot(slot);throw e}
+}
+
 /* ---------- Session state ---------- */
-function clearSession(role){const wasRouteList=routeListRole===role&&!$("routeListView").hidden;if(wasRouteList)clearRouteList();resetArrivalShare(role);const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueIdentity").textContent="";clearQueueDisplay("Sign in to view today's list.");if(!$("arrivalView").hidden)switchWorkspace("checkin",false)}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras();clearRouteWorkspace()}persist(role);if(wasRouteList)switchWorkspace(role==="admin"?"supervisor":"checkin",false)}
+function clearSession(role){clearPollRole(role);const wasRouteList=routeListRole===role&&!$("routeListView").hidden;if(wasRouteList)clearRouteList();resetArrivalShare(role);const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueIdentity").textContent="";clearQueueDisplay("Sign in to view today's list.");if(!$("arrivalView").hidden)switchWorkspace("checkin",false)}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras();clearRouteWorkspace()}persist(role);if(wasRouteList)switchWorkspace(role==="admin"?"supervisor":"checkin",false)}
 
 /* ---------- Network (with timeout) ---------- */
 async function request(path,body,token,method="POST"){
@@ -38,7 +93,7 @@ async function request(path,body,token,method="POST"){
  catch(e){clearTimeout(timer);serverConnected=false;updateConnection();const err=Error(e.name==="AbortError"?(isEdge?"Staff request timed out. It may have completed; check the account status before retrying.":"The request timed out. Check your signal. If you were checking in a driver, refresh the arrival list before retrying, as it may have saved."):"Cannot reach the server. Check your connection and try again.");err.network=true;throw err}
  clearTimeout(timer);serverConnected=true;updateConnection();
  let d;try{d=await r.json()}catch{d={}}
- if(!r.ok){const e=Error(d.message||d.msg||d.error_description||"Request failed.");e.status=r.status;throw e}return d;
+ if(!r.ok){const e=Error(d.message||d.msg||d.error_description||"Request failed.");e.status=r.status;e.code=d.code;throw e}return d;
 }
 function persist(role){
  const coordinator=sessions.sorter;
@@ -147,6 +202,7 @@ $("recoveryForm").onsubmit=async e=>{e.preventDefault();const p1=$("newPassword"
 // sessions remain in memory, so switching screens never requires another login.
 function switchWorkspace(view,scroll=true,preferredRouteRole=null){
  if(pendingPassword)return;
+ pollSnapshots.clear();
  if(view==="route-list"){
   if(recoveryToken)return;
   const preferred=preferredRouteRole&&sessions[preferredRouteRole]?preferredRouteRole:null;
@@ -501,7 +557,7 @@ for(const s of Object.values(shareStates)){
 /* ---------- Sorter: arrival list and check-in ---------- */
 let queueRequest=0,queueRows=[];
 function clearQueueDisplay(text){
- ++queueRequest;queueRows=[];resetArrivalShare("sorter");
+ clearPollSlot("queue"); ++queueRequest;queueRows=[];resetArrivalShare("sorter");
  $("queueContent").hidden=true;$("queueBody").textContent="";$("queueV18Overview").textContent="";$("queueActivityStatus").textContent="";
  $("queueDate").textContent=text;$("queueCount").textContent=$("latestNumber").textContent="—";
  $("queueResultCount").textContent="";$("queueSearch").value="";$("queueFilter").value="all";
@@ -529,11 +585,11 @@ function renderQueueRows(){
  syncArrivalShare("sorter");
 }
 $("queueSearch").oninput=renderQueueRows;$("queueFilter").onchange=renderQueueRows;
-async function loadQueue(){
+async function loadQueue(passive=false){
  const s=sessions.sorter;if(!s||$("arrivalView").hidden)return false;
  const n=++queueRequest;
  try{
-  const d=await api("/api/checkins/today",{},"sorter");if(n!==queueRequest||sessions.sorter!==s||$("arrivalView").hidden)return false;
+  const d=await readListSnapshot("queue","queue",null,"sorter",passive,()=>api("/api/checkins/today",{},"sorter"));if(n!==queueRequest||sessions.sorter!==s||$("arrivalView").hidden)return false;
   if(!Array.isArray(d.arrivals)||!d.date)throw Error("Invalid arrival list response.");
   $("queueContent").hidden=d.visible!==true;
   if(d.visible!==true){clearQueueDisplay("Arrival list restricted by supervisor. You can still check in drivers.");return false}
@@ -579,14 +635,14 @@ function renderArrivals(){
  $("arrivalsBody").innerHTML=list.map(x=>arrivalRow("admin",x)).join("")||'<tr class="arrival-empty"><td colspan="7">No matching arrivals.</td></tr>';
  syncArrivalShare("admin");
 }
-async function loadArrivals(){
+async function loadArrivals(passive=false){
  const s=sessions.admin,date=$("arrivalDate").value,n=++arrivalRequest;if(!s||!date)return false;
  try{
-  const d=await api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin");if(sessions.admin!==s||$("arrivalDate").value!==date||n!==arrivalRequest)return false;
+  const d=await readListSnapshot("arrivals","arrivals",date,"admin",passive,()=>api("/api/admin/arrivals?date="+encodeURIComponent(date),{},"admin"));if(sessions.admin!==s||$("arrivalDate").value!==date||n!==arrivalRequest)return false;
   if(!Array.isArray(d.arrivals))throw Error("Invalid arrival list response.");
   renderOverview("adminArrivalV18Overview",d.dashboard);if(date===localDate())renderOverview("adminV18Overview",d.dashboard);const changed=JSON.stringify(arrivals)!==JSON.stringify(d.arrivals)||!shareAvailable(shareStates.admin);arrivals=d.arrivals;const previousReady=shareStates.admin.ready,previousTimer=!!shareStates.admin.timerClock;const admissionReady=setArrivalShareRows("admin",arrivals,date,d.admissionEnabled,d);if(changed||previousReady!==admissionReady||previousTimer!==!!shareStates.admin.timerClock||!$("arrivalsBody").innerHTML)renderArrivals();else syncArrivalShare("admin");
   if(!admissionReady)message("adminMessage","Install the V15 database update to enable warehouse entry status and sharing.");return true;
- }catch(e){if(n===arrivalRequest&&sessions.admin===s){resetArrivalShare("admin");arrivals=[];$("adminArrivalV18Overview").textContent="";renderArrivals();message("adminMessage",e.message)}return false}
+ }catch(e){if(n===arrivalRequest&&sessions.admin===s){clearPollSlot("arrivals");resetArrivalShare("admin");arrivals=[];$("adminArrivalV18Overview").textContent="";renderArrivals();message("adminMessage",e.message)}return false}
 }
 function cancelEdit(){editTarget=null;$("arrivalEditForm").hidden=true}
 $("arrivalDate").onchange=()=>{resetArrivalShare("admin");cancelEdit();$("auditPanel").hidden=true;$("auditBody").textContent="";arrivals=[];$("arrivalsBody").textContent="";loadArrivals()};
@@ -659,6 +715,7 @@ $("pendingPasswordForm").onsubmit=async e=>{
 let adminSection="dashboard",historyDate=localDate();
 const sectionIds={dashboard:"adminDashboard",live:"arrivalsScreen",history:"arrivalsScreen",drivers:"driversScreen",staff:"staffScreen",reports:"reportScreen",routes:"routesScreen",settings:"settingsScreen"};
 function setAdminSection(section){
+ clearPollSlot("arrivals");clearPollSlot("dashboard");clearPollSlot("routes-admin");clearPollSlot("roster-admin");
  if(!sessions.admin||!sectionIds[section]||(section==="staff"&&!sessions.admin.canManageStaff))return;
  if(adminSection==="history")historyDate=$("arrivalDate").value||historyDate;
  resetArrivalShare("admin");if(section!=="routes")clearSupervisorRouteList();adminSection=section;saveTabNav("supervisor");
@@ -864,8 +921,8 @@ function renderOverview(id,d){
 }
 function clearRoutePreview(){routePreviewData=null;$("routeApplyBtn").disabled=$("routeRestoreBtn").disabled=true;$("routePreview").hidden=true;$("routePreview").textContent=""}
 function clearRouteWorkspace(){clearSupervisorRouteList();++routeRequest;clearRoutePreview();routeRows=[];$("routeFile").value="";$("routeSummary").textContent=$("routeExpectedBody").textContent=$("routeAuditBody").textContent=$("routeExpectedCount").textContent=$("adminV18Overview").textContent=$("adminArrivalV18Overview").textContent="";$("routeExpectedSearch").value="";hide("routeMessage");closeRouteEdit()}
-async function loadDashboardRoutes(){
- const s=sessions.admin;if(!s)return;try{const d=await rpc("fo_v18_admin_routes",{p_date:localDate()},"admin");if(sessions.admin===s)renderOverview("adminV18Overview",d.dashboard)}catch(e){if(sessions.admin===s)$("adminV18Overview").textContent=""}
+async function loadDashboardRoutes(passive=false){
+ const s=sessions.admin;if(!s)return;const date=localDate();try{const d=await readListSnapshot("dashboard","dashboard",date,"admin",passive,()=>rpc("fo_v18_admin_routes",{p_date:date},"admin"));if(sessions.admin===s)renderOverview("adminV18Overview",d.dashboard)}catch(e){if(sessions.admin===s)$("adminV18Overview").textContent=""}
 }
 function renderExpected(){
  const q=$("routeExpectedSearch").value,filter=$("routeExpectedFilter").value;
@@ -873,13 +930,13 @@ function renderExpected(){
  $("routeExpectedCount").textContent=rows.length+" of "+routeRows.length+" expected drivers";
  $("routeExpectedBody").innerHTML=rows.map(x=>'<tr><td><strong>'+esc(x.driverName)+'</strong><div class="muted small">'+esc(x.driverId)+'</div></td><td><strong class="route-badge">'+esc(routeLabel(x))+'</strong></td><td>'+esc(x.arrived?"Arrived":"Not arrived")+'</td></tr>').join("")||'<tr><td colspan="3">No matching drivers.</td></tr>';
 }
-async function loadRoutesAdmin(){
+async function loadRoutesAdmin(passive=false){
  const s=sessions.admin,date=$("routeDate").value,n=++routeRequest;if(!s||!date)return;
- const rosterLoad=loadSupervisorRouteList();
- try{const d=await rpc("fo_v18_admin_routes",{p_date:date},"admin");if(sessions.admin!==s||n!==routeRequest||$("routeDate").value!==date)return;
+ const rosterLoad=loadSupervisorRouteList(passive===true);
+ try{const d=await readListSnapshot("routes-admin","routes_admin",date,"admin",passive,()=>rpc("fo_v18_admin_routes",{p_date:date},"admin"));if(sessions.admin!==s||n!==routeRequest||$("routeDate").value!==date)return;
   renderOverview("routeSummary",d.dashboard);routeRows=d.dashboard?.expectedDrivers||[];renderExpected();
   $("routeAuditBody").innerHTML=(d.audit||[]).map(x=>'<tr><td>'+esc(clock(x.event_time))+' · '+esc(x.actor_name)+'<div class="muted small">'+esc(x.action)+'</div></td><td>'+esc(x.driver_id||"Unverified arrival")+'</td><td>'+esc((x.before_routes||[]).join(", ")||"—")+'</td><td>'+esc((x.after_routes||[]).join(", ")||"—")+'</td></tr>').join("")||'<tr><td colspan="4">No route changes.</td></tr>';
- }catch(e){if(sessions.admin===s&&n===routeRequest){routeRows=[];renderExpected();$("routeSummary").textContent=$("routeAuditBody").textContent="";message("routeMessage",e.message)}}
+ }catch(e){if(sessions.admin===s&&n===routeRequest){clearPollSlot("routes-admin");routeRows=[];renderExpected();$("routeSummary").textContent=$("routeAuditBody").textContent="";message("routeMessage",e.message)}}
  await rosterLoad;
 }
 $("routeDate").value=localDate();
@@ -976,13 +1033,13 @@ function showCompactDriverDetails(x,surface){
 $("routeDriverDetailsClose").onclick=closeCompactDriverDetails;
 $("routeDriverDetailsDialog").onclose=()=>{compactDriverDetailsSurface=null;$("routeDriverDetailsName").textContent=$("routeDriverDetailsMeta").textContent=""};
 function clearRouteList(){
- if(compactDriverDetailsSurface==="main")closeCompactDriverDetails();
+ clearPollSlot("roster-main"); if(compactDriverDetailsSurface==="main")closeCompactDriverDetails();
  ++routeListRequest;routeListRows=[];routeListDate="";routeListCanEdit=routeListCanMark=false;routeRosterClock=null;routeRosterImportUnassigned=0;$("routeListContent").hidden=true;
  $("routeListBody").textContent=$("routeListCount").textContent=$("routeListDate").textContent="";$("routeListSearch").value="";$("routeListFilter").value="all";
  hide("routeListMessage");if(routeListEditTarget?.surface==="main")closeRouteListEdit();
 }
 function clearSupervisorRouteList(){
- if(compactDriverDetailsSurface==="admin")closeCompactDriverDetails();
+ clearPollSlot("roster-admin");clearPollSlot("routes-admin"); if(compactDriverDetailsSurface==="admin")closeCompactDriverDetails();
  ++adminRoster.request;adminRoster.rows=[];adminRoster.date="";adminRoster.canEdit=adminRoster.canMark=false;adminRoster.clock=null;adminRoster.importUnassignedRows=0;
  $("adminRouteListContent").hidden=true;$("adminRouteListBody").textContent=$("adminRouteListCount").textContent="";$("adminRouteListSearch").value="";$("adminRouteListFilter").value="all";
  hide("adminRouteListMessage");$("adminRouteListTitle").textContent="Route List";if(routeListEditTarget?.surface==="admin")closeRouteListEdit();
@@ -1074,11 +1131,11 @@ function validateRoster(d,canEdit,canMark){
  ||(canEdit&&(typeof x.version!=="string"||(x.rowKind==="unassigned"?(x.driverId!=null||x.arrivalId!=null):((typeof x.driverId==="string")===(typeof x.arrivalId==="string")))))))throw Error("Could not verify route assignments. Refresh the list.");
  return true;
 }
-async function loadRouteList(){
+async function loadRouteList(passive=false){
  if(!routeListVisible())return false;if(navigator.onLine===false){clearRouteList();message("routeListMessage","Offline. Reconnect to view the Route List.");return false}
  const role=routeListRole,s=sessions[role],n=++routeListRequest;
  try{
-  const d=await rpc("fo_v20_route_list",{p_as_admin:role==="admin",p_date:null},role);
+  const d=await readListSnapshot("roster-main","roster",null,role,passive,()=>rpc("fo_v20_route_list",{p_as_admin:role==="admin",p_date:null},role));
   if(n!==routeListRequest||!routeListVisible()||routeListRole!==role||sessions[role]!==s)return false;
   const canEdit=role==="admin"&&s.canAdmin===true&&d?.canEdit===true,canMark=d?.canMark===true;
   if(!validateRoster(d,canEdit,canMark)){clearRouteList();message("routeListMessage","Route List access is restricted. Contact your supervisor.");return false}
@@ -1087,11 +1144,11 @@ async function loadRouteList(){
   $("routeListContent").hidden=false;hide("routeListMessage");renderRouteList();return true;
  }catch(e){if(n===routeListRequest&&routeListVisible()&&sessions[role]===s){clearRouteList();message("routeListMessage",e.message)}return false}
 }
-async function loadSupervisorRouteList(){
+async function loadSupervisorRouteList(passive=false){
  if(!adminRosterVisible())return false;
  const s=sessions.admin,date=$("routeDate").value,n=++adminRoster.request;
  if(!date||navigator.onLine===false){clearSupervisorRouteList();return false}
- try{const d=await rpc("fo_v20_route_list",{p_as_admin:true,p_date:date},"admin");
+ try{const d=await readListSnapshot("roster-admin","roster",date,"admin",passive,()=>rpc("fo_v20_route_list",{p_as_admin:true,p_date:date},"admin"));
   if(n!==adminRoster.request||!adminRosterVisible()||sessions.admin!==s||$("routeDate").value!==date)return false;
   const canEdit=s.canAdmin===true&&d?.canEdit===true,canMark=d?.canMark===true;
   if(!validateRoster(d,canEdit,canMark)||d.date!==date)throw Error("Route List access is restricted.");
@@ -1217,15 +1274,15 @@ async function restore(){
 }
 let serverConnected=false;
 function updateConnection(){const off=navigator.onLine===false;$("offlineBanner").hidden=!off;$("connection").textContent=!ready?"Not configured":off?"Offline":serverConnected?"Connected":"Connecting / not verified";$("connection").dataset.state=off?"offline":serverConnected?"online":"pending"}
-window.addEventListener("online",()=>{updateConnection();if(routeListVisible())loadRouteList();if(sessions.sorter)loadQueue();if(sessions.admin){if(!$("arrivalsScreen").hidden)loadArrivals();if(adminSection==="routes")loadRoutesAdmin();if(adminSection==="dashboard")loadDashboardRoutes()}});window.addEventListener("offline",()=>{serverConnected=false;updateConnection();if(routeListVisible()){clearRouteList();message("routeListMessage","Offline. Reconnect to view the Route List.")}clearQueueDisplay("Offline. Reconnect to refresh the arrival list.");resetArrivalShare("admin");arrivalRequest++;arrivals=[];$("arrivalsBody").textContent="";clearRouteWorkspace();$("adminV18Overview").textContent=$("adminArrivalV18Overview").textContent=""});
+window.addEventListener("online",()=>{updateConnection();if(routeListVisible())loadRouteList();if(sessions.sorter)loadQueue();if(sessions.admin){if(!$("arrivalsScreen").hidden)loadArrivals();if(adminSection==="routes")loadRoutesAdmin();if(adminSection==="dashboard")loadDashboardRoutes()}});window.addEventListener("offline",()=>{pollSnapshots.clear();serverConnected=false;updateConnection();if(routeListVisible()){clearRouteList();message("routeListMessage","Offline. Reconnect to view the Route List.")}clearQueueDisplay("Offline. Reconnect to refresh the arrival list.");resetArrivalShare("admin");arrivalRequest++;arrivals=[];$("arrivalsBody").textContent="";clearRouteWorkspace();$("adminV18Overview").textContent=$("adminArrivalV18Overview").textContent=""});
 updateConnection();if(ready&&!recoveryToken)restore();
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkSessionTimeouts();if(routeListVisible()){clearRouteList();loadRouteList()}if(adminRosterVisible()){clearSupervisorRouteList();loadRoutesAdmin()}if(sessions.sorter&&!$("arrivalView").hidden){$("queueContent").hidden=true;loadQueue()}if(sessions.admin&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden)loadArrivals()}});
-setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("arrivalView").hidden&&!shareStates.sorter.busy&&!$("routeEditDialog").open)loadQueue()},15000);
-setInterval(()=>{if(!document.hidden&&routeListVisible()&&!routeListSaving&&!routeMarkPending.size)loadRouteList()},15000);
+document.addEventListener("visibilitychange",()=>{pollSnapshots.clear();if(!document.hidden){checkSessionTimeouts();if(routeListVisible()){clearRouteList();loadRouteList()}if(adminRosterVisible()){clearSupervisorRouteList();loadRoutesAdmin()}if(sessions.sorter&&!$("arrivalView").hidden){$("queueContent").hidden=true;loadQueue()}if(sessions.admin&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden)loadArrivals()}});
+setInterval(()=>{if(sessions.sorter&&!document.hidden&&!$("arrivalView").hidden&&!shareStates.sorter.busy&&!$("routeEditDialog").open)loadQueue(true)},15000);
+setInterval(()=>{if(!document.hidden&&routeListVisible()&&!routeListSaving&&!routeMarkPending.size)loadRouteList(true)},15000);
 /* Role-based idle sign-out, with passive live refresh for both roles. */
 ["pointerdown","keydown","input","click"].forEach(ev=>document.addEventListener(ev,recordActivity,{passive:true,capture:true}));
 setInterval(checkSessionTimeouts,5000);
-setInterval(()=>{if(sessions.admin&&!document.hidden&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden&&adminSection==="live"&&!shareStates.admin.busy&&$("arrivalEditForm").hidden&&!$("routeEditDialog").open)loadArrivals()},15000);
-setInterval(()=>{if(sessions.admin&&!document.hidden&&!$("supervisorView").hidden){if(adminSection==="dashboard")loadDashboardRoutes();if(adminSection==="routes"&&!routeBusy&&!routeListSaving&&!routeMarkPending.size)loadRoutesAdmin()}},30000);
+setInterval(()=>{if(sessions.admin&&!document.hidden&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden&&adminSection==="live"&&!shareStates.admin.busy&&$("arrivalEditForm").hidden&&!$("routeEditDialog").open)loadArrivals(true)},15000);
+setInterval(()=>{if(sessions.admin&&!document.hidden&&!$("supervisorView").hidden){if(adminSection==="dashboard")loadDashboardRoutes(true);if(adminSection==="routes"&&!routeBusy&&!routeListSaving&&!routeMarkPending.size)loadRoutesAdmin(true)}},30000);
 /* Move the arrival-date field forward after midnight */
 setInterval(()=>{const t=localDate();if(t===lastToday)return;const follow=$("arrivalDate").value===lastToday,followRoutes=$("routeDate").value===lastToday;lastToday=t;if(followRoutes){$("routeDate").value=t;clearRoutePreview();clearSupervisorRouteList();if(adminRosterVisible())loadRoutesAdmin()}if(routeListVisible()){clearRouteList();loadRouteList()}if(follow||adminSection==="live"){resetArrivalShare("admin");$("arrivalDate").value=t;if(sessions.admin){cancelEdit();loadArrivals()}}},60000);
