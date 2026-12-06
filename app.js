@@ -958,12 +958,31 @@ function closeRouteListEdit(){
  routeListEditTarget=null;$("routeListEditDriver").value=$("routeListEditRoute").value="";$("routeListEditLabel").textContent=$("routeListEditDriverHint").textContent="";hide("routeListEditMessage");
  if($("routeListEditDialog").open)$("routeListEditDialog").close();
 }
+let compactDriverDetailsSurface=null;
+function closeCompactDriverDetails(){
+ compactDriverDetailsSurface=null;
+ const dialog=$("routeDriverDetailsDialog");
+ $("routeDriverDetailsName").textContent=$("routeDriverDetailsMeta").textContent="";
+ if(dialog.open)dialog.close();
+}
+function showCompactDriverDetails(x,surface){
+ const st=rosterContext(surface);
+ if(!st.visible||!x||!st.rows.includes(x)||!x.driverName)return;
+ compactDriverDetailsSurface=surface;
+ $("routeDriverDetailsName").textContent=x.driverName;
+ $("routeDriverDetailsMeta").textContent="Route "+x.routeId+(st.role==="admin"&&x.driverId?" · "+x.driverId:"")+(x.arrivalNumber!=null?" · Arrival #"+x.arrivalNumber:"");
+ $("routeDriverDetailsDialog").showModal();
+}
+$("routeDriverDetailsClose").onclick=closeCompactDriverDetails;
+$("routeDriverDetailsDialog").onclose=()=>{compactDriverDetailsSurface=null;$("routeDriverDetailsName").textContent=$("routeDriverDetailsMeta").textContent=""};
 function clearRouteList(){
+ if(compactDriverDetailsSurface==="main")closeCompactDriverDetails();
  ++routeListRequest;routeListRows=[];routeListDate="";routeListCanEdit=routeListCanMark=false;routeRosterClock=null;routeRosterImportUnassigned=0;$("routeListContent").hidden=true;
  $("routeListBody").textContent=$("routeListCount").textContent=$("routeListDate").textContent="";$("routeListSearch").value="";$("routeListFilter").value="all";
  hide("routeListMessage");if(routeListEditTarget?.surface==="main")closeRouteListEdit();
 }
 function clearSupervisorRouteList(){
+ if(compactDriverDetailsSurface==="admin")closeCompactDriverDetails();
  ++adminRoster.request;adminRoster.rows=[];adminRoster.date="";adminRoster.canEdit=adminRoster.canMark=false;adminRoster.clock=null;adminRoster.importUnassignedRows=0;
  $("adminRouteListContent").hidden=true;$("adminRouteListBody").textContent=$("adminRouteListCount").textContent="";$("adminRouteListSearch").value="";$("adminRouteListFilter").value="all";
  hide("adminRouteListMessage");$("adminRouteListTitle").textContent="Route List";if(routeListEditTarget?.surface==="admin")closeRouteListEdit();
@@ -984,6 +1003,17 @@ function sortRouteList(rows,query,order,direction){
   return direction*(compare(a.routeId,b.routeId)||compare(a.driverName,b.driverName));
  });
 }
+function routeCompactIcon(action){
+ const shapes={
+  arrive:'<path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M19 8v6m-3-3h6"/>',
+  inside:'<path d="M10 17l5-5-5-5M15 12H3M15 3h5a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-5"/>',
+  left:'<path d="M10 17l5-5-5-5M4 12h11M4 3H3a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h5"/><path d="M8 3h5a1 1 0 0 1 1 1v2m0 12v2a1 1 0 0 1-1 1H8"/>',
+  edit:'<path d="m13.5 6.5 4 4m-12 8 1.1-4.6L17 3.5a2.8 2.8 0 0 1 4 4L10.1 18.4l-4.6 1.1Z"/><path d="M4 21h16"/>',
+  assign:'<path d="M18 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/>'
+ };
+ return '<svg class="route-compact-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+(shapes[action]||'')+'</svg>';
+}
+function routeCompactLabel(action,label){return routeCompactIcon(action)+'<span class="route-full-label">'+esc(label)+'</span>'}
 function renderRoster(surface){
  const st=rosterContext(surface),p=st.prefix,index=new Map(st.rows.map((x,i)=>[x,i])),filter=$(p+"Filter").value||"all";
  const rows=sortRouteList(st.rows,$(p+"Search").value,st.order,st.direction).filter(x=>filter==="all"||routeRowStatus(x)===filter);
@@ -993,23 +1023,28 @@ function renderRoster(surface){
  if(surface==="main")$("routeListDate").textContent=st.date+" · "+routeCount+" routes · "+unassigned+" unassigned";else $("adminRouteListTitle").textContent="Route List · "+routeCount+" routes · "+unassigned+" unassigned";
  const notice=$(p+"Notice");
  notice.hidden=!(st.role==="admin"&&unassigned===0&&st.importUnassignedRows>0);
- notice.textContent=notice.hidden?"":"The last sheet reported unassigned rows. If these were not assigned manually, preview the complete sheet in Supervisor → Daily routes, then choose Restore missing routes only. Previously omitted route IDs cannot be recovered from an old count.";
+ notice.innerHTML=notice.hidden?"":'<span>Missing routes?</span> <button type="button" class="route-repair-link" aria-label="Open Daily routes to restore missing routes from the full sheet">Restore from sheet</button>';
+ if(!notice.hidden)notice.querySelector(".route-repair-link")?.addEventListener("click",()=>{
+  if(!sessions.admin)return;switchWorkspace("supervisor",false);setAdminSection("routes");$("routeImportTools").open=true;$("routeImportTools").scrollIntoView?.({block:"center",behavior:"smooth"});
+ });
  for(const [key,label] of [["name","Name"],["route","Route"],["arrival","Arrival"]]){
   $(p+label+"Arrow").textContent=st.order===key?(st.direction===1?"↑":"↓"):"↕";
   if(st.order===key)$(p+label+"Header").setAttribute("aria-sort",st.direction===1?"ascending":"descending");else $(p+label+"Header").removeAttribute("aria-sort");
  }
  $(p+"Body").innerHTML=rows.map(x=>{
   const status=routeRowStatus(x),i=index.get(x),busy=routeMarkPending.size>0,name=x.driverName||"Unassigned route";
-  const btn=(action,label,cls,title)=>'<button type="button" class="'+cls+'" data-route-list-action="'+action+'" data-route-list-index="'+i+'" '+(busy?'disabled ':'')+'title="'+esc(title)+'" aria-label="'+esc(title+": "+name)+'">'+label+'</button>';
+  const btn=(action,label,cls,title)=>'<button type="button" class="route-inline-control '+cls+'" data-route-list-action="'+action+'" data-route-list-index="'+i+'" '+(busy?'disabled ':'')+'title="'+esc(title)+'" aria-label="'+esc(title+": "+name)+'">'+routeCompactLabel(action,label)+'</button>';
   const badge='<span class="route-status route-status-'+status+'">'+({inside:"Inside",left:"Left",waiting:"Waiting","not-arrived":"Not arrived",unassigned:"Unassigned"}[status])+'</span>';
   let mark=badge;
   if(st.canMark&&x.actionKey){
    if(status==="not-arrived")mark=btn("arrive","Arrive","route-arrive-small","Register arrival number")+btn("inside","Mark inside","route-mark-here","Register arrival and mark inside warehouse");
    else if(status==="waiting")mark=btn("inside","Mark inside","route-mark-here","Mark inside warehouse and start the 40-minute timer");
-   else if(status==="inside")mark=badge+'<span class="route-status route-clock" data-route-clock="'+i+'"></span>'+btn("left","Leave","route-leave-small","Mark left warehouse");
+   else if(status==="inside")mark='<span class="route-status route-status-inside route-status-wide">Inside</span><span class="route-status route-clock" data-route-clock="'+i+'" aria-label="Inside warehouse">Inside</span>'+btn("left","Leave","route-leave-small","Mark left warehouse");
   }
-  const edit=canEdit?'<button type="button" class="route-edit-small" data-route-list-edit="'+i+'" aria-label="'+(x.rowKind==="unassigned"?"Assign driver to ":"Edit route ")+esc(x.routeId)+'">'+(x.rowKind==="unassigned"?"Assign":"Edit")+'</button>':"";
-  return '<tr><td class="route-code-cell"><span class="route-list-code">'+esc(x.routeId)+'</span></td><td class="route-name-cell">'+(x.driverName?'<strong>'+esc(x.driverName)+'</strong>':'')+(canEdit&&x.driverId?'<small class="route-list-driver-id">'+esc(x.driverId)+'</small>':"")+'</td><td class="route-arrival-cell">'+(x.arrivalNumber!=null?'<strong>#'+esc(x.arrivalNumber)+'</strong>':'<span class="muted">—</span>')+'</td><td class="route-list-edit-cell"><div class="route-row-actions">'+mark+edit+'</div></td></tr>';
+  const actionName=x.rowKind==="unassigned"?"Assign":"Edit";
+  const edit=canEdit?'<button type="button" class="route-inline-control route-edit-small" data-route-list-edit="'+i+'" title="'+actionName+'" aria-label="'+(x.rowKind==="unassigned"?"Assign driver to ":"Edit route ")+esc(x.routeId)+'">'+routeCompactLabel("edit",actionName)+'</button>':"";
+  const driver=x.driverName?'<button type="button" class="route-driver-info" data-route-driver-info="'+i+'" title="'+esc(x.driverName+(canEdit&&x.driverId?" · "+x.driverId:""))+'" aria-label="View '+esc(x.driverName)+' details"><strong>'+esc(x.driverName)+'</strong>'+(canEdit&&x.driverId?'<small class="route-list-driver-id">'+esc(x.driverId)+'</small>':"")+'</button>':'';
+  return '<tr class="route-compact-row" data-route-status="'+status+'"><td class="route-code-cell"><span class="route-list-code" title="'+esc(x.routeId)+'">'+esc(x.routeId)+'</span></td><td class="route-name-cell">'+driver+'</td><td class="route-arrival-cell">'+(x.arrivalNumber!=null?'<strong>#'+esc(x.arrivalNumber)+'</strong>':'<span class="muted">—</span>')+'</td><td class="route-list-edit-cell"><div class="route-row-actions">'+mark+edit+'</div></td></tr>';
  }).join("")||'<tr><td colspan="4" class="route-list-empty">'+(st.rows.length?"No matching drivers or routes.":"No routes imported for this date.")+'</td></tr>';
  updateRouteClocks(surface);
 }
@@ -1019,7 +1054,7 @@ function updateRouteClocks(surface){
  $(st.prefix+"Body").querySelectorAll("[data-route-clock]").forEach(el=>{
   const x=st.rows[Number(el.dataset.routeClock)],ms=x?driverRemaining(x,now):null;
   el.textContent=ms===null?"—":ms<=0?"Time up":clockLabel(ms);
-  el.setAttribute("title",ms===null?"Entry time unknown":ms<=0?"40-minute limit reached":"Time remaining");
+  el.setAttribute("title",ms===null?"Inside · entry time unknown":ms<=0?"Inside · 40-minute limit reached":"Inside · time remaining");el.setAttribute("aria-label",ms===null?"Inside, entry time unknown":ms<=0?"Inside, time up":"Inside, "+clockLabel(ms)+" remaining");
   el.classList.toggle("time-up",ms!==null&&ms<=0);
  });
 }
@@ -1073,9 +1108,10 @@ for(const [surface,p] of [["main","routeList"],["admin","adminRouteList"]]){
  $(p+"Search").oninput=$(p+"Filter").onchange=()=>renderRoster(surface);
  for(const [key,label] of [["name","Name"],["route","Route"],["arrival","Arrival"]])$(p+"Sort"+label).onclick=()=>changeRouteListSort(key,surface);
  $(p+"Body").addEventListener("click",e=>{
-  const b=e.target.closest("[data-route-list-edit],[data-route-list-action]");if(!b||b.disabled)return;
+  const b=e.target.closest("[data-route-list-edit],[data-route-list-action],[data-route-driver-info]");if(!b||b.disabled)return;
   const st=rosterContext(surface);
-  if(b.dataset.routeListEdit!==undefined)openRouteListEdit(st.rows[Number(b.dataset.routeListEdit)],surface);
+  if(b.dataset.routeDriverInfo!==undefined)showCompactDriverDetails(st.rows[Number(b.dataset.routeDriverInfo)],surface);
+  else if(b.dataset.routeListEdit!==undefined)openRouteListEdit(st.rows[Number(b.dataset.routeListEdit)],surface);
   else performRouteAction(st.rows[Number(b.dataset.routeListIndex)],b.dataset.routeListAction,surface);
  });
 }

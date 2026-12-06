@@ -455,3 +455,102 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
  .arrival-card-table .v20-arrival-actions button,.arrival-card-table .v20-arrival-actions .admission-toggle{min-height:44px}
  .route-list-table .route-row-actions button{min-height:44px}
 }
+
+/* V20.1 — compact single-row mobile route roster.
+   One row = route / driver / arrival # / status & actions, never a second action row.
+   Icons retain the original accessible labels and guarded event handlers. */
+.route-compact-icon{display:none;width:17px;height:17px;flex:0 0 auto}
+.route-mobile-key{display:none}
+.route-driver-info{display:block;width:100%;min-width:0;text-align:left;background:transparent;border:0;border-radius:5px;color:inherit;padding:0;margin:0;min-height:0;font:inherit;white-space:normal}
+.route-driver-info strong{font-weight:750}
+.route-driver-info .route-list-driver-id{font-weight:400}
+.route-driver-info:hover{background:transparent;text-decoration:underline;text-decoration-thickness:1px}
+.route-driver-info:focus-visible,.route-inline-control:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.v20-import-notice{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:3px 0;padding:4px 7px;font-size:11px;line-height:1.25}
+.v20-import-notice .route-repair-link{background:transparent;border:0;padding:2px 4px;min-height:30px;font-size:11px;font-weight:750;color:var(--active-text);text-decoration:underline;margin:0}
+#routeDriverDetailsDialog{width:min(350px,calc(100vw - 24px));max-width:100%;overflow-wrap:anywhere}
+#routeDriverDetailsDialog h3{margin:0 0 5px;font-size:19px}
+#routeDriverDetailsDialog .bar{justify-content:flex-end}
+@media(max-width:900px){
+ .route-list-page{padding:5px;max-width:100%}
+ .route-list-table{
+  --compact-route-width:clamp(42px,12vw,68px);
+  --compact-number-width:34px;
+  --compact-control-width:36px;
+  --compact-action-width:122px;
+  --compact-columns:var(--compact-route-width) minmax(0,1fr) var(--compact-number-width) var(--compact-action-width);
+  display:block;width:100%;min-width:0;table-layout:fixed
+ }
+ .route-list-table-wrap{border-radius:8px;min-width:0}
+ .route-list-table thead,.route-list-table tbody{display:block;width:100%}
+ .route-list-table thead tr,.route-list-table tbody tr.route-compact-row{
+  display:grid;grid-template-columns:var(--compact-columns);grid-template-areas:"code name number actions";
+  align-items:center;column-gap:3px;row-gap:0;padding:2px 4px;min-width:0;border:0
+ }
+ .route-list-table tbody tr.route-compact-row{min-height:42px;border-top:1px solid var(--border)}
+ .route-list-table thead th{padding:1px 0;white-space:nowrap}
+ .route-list-table thead th:last-child{display:block;text-align:center;font-size:10px}
+ .route-list-table thead th button{padding:1px 0;min-height:32px;font-size:10px;white-space:nowrap;line-height:1.15}
+ .route-list-table thead th button span{margin:0;font-size:9px}
+ .route-list-table th:nth-child(3){text-align:center}
+ .route-list-table .route-code-cell,.route-list-table .route-arrival-cell,.route-list-table .route-name-cell,.route-list-table .route-list-edit-cell{
+  padding:0;margin:0;min-width:0;max-width:100%;line-height:1.15
+ }
+ .route-list-table .route-code-cell{grid-area:code;text-align:left;overflow:hidden;font-size:12px;white-space:nowrap}
+ .route-list-table .route-list-code{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.15px}
+ .route-list-table .route-name-cell{grid-area:name;overflow:hidden;font-size:12px}
+ .route-list-table .route-arrival-cell{grid-area:number;white-space:nowrap;text-align:center;font-size:11px}
+ .route-list-table .route-list-edit-cell{grid-area:actions}
+ .route-driver-info{padding:1px 0;line-height:1.15;min-height:36px;overflow:hidden;text-decoration:none}
+ .route-driver-info strong,.route-driver-info .route-list-driver-id{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+ .route-driver-info strong{font-size:11.5px;letter-spacing:-.12px;line-height:1.25}
+ .route-driver-info .route-list-driver-id{margin:2px 0 0;font-size:9px;line-height:1.1}
+ .route-list-table .route-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:3px;flex-wrap:nowrap;padding:0;min-width:0}
+ .route-list-table .route-row-actions .route-inline-control{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 var(--compact-control-width);
+  width:var(--compact-control-width);min-width:var(--compact-control-width);max-width:var(--compact-control-width);
+  height:36px;min-height:36px;max-height:36px;padding:0;margin:0;border-radius:7px;
+  font-size:12px;line-height:1;white-space:nowrap;touch-action:manipulation
+ }
+ .route-inline-control .route-full-label{display:none}
+ .route-inline-control .route-compact-icon{display:block;width:17px;height:17px}
+ .route-list-table .route-row-actions .route-status-wide{display:none}
+ .route-list-table .route-row-actions .route-status{flex:0 1 auto;padding:3px 4px;min-height:21px;font-size:9.5px;white-space:nowrap;line-height:1.1;border-radius:5px}
+ .route-list-table .route-row-actions .route-clock{font-size:10px;padding:3px 4px;min-width:35px;max-width:44px;text-align:center;justify-content:center;overflow:hidden;text-overflow:ellipsis}
+ .route-list-table .route-row-actions .route-clock.time-up{font-size:9px;padding:3px 3px}
+ .route-list-table thead tr{min-height:34px}
+ .route-list-table .route-list-empty{display:block;padding:12px 5px!important;font-size:12px}
+ .route-mobile-key{display:flex;justify-content:flex-end;align-items:center;gap:9px;font-size:10px;line-height:1.2;color:var(--muted);margin:2px 0 4px;min-height:15px}
+ .route-mobile-key span{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+ .route-mobile-key .route-compact-icon{display:block;width:12px;height:12px}
+ .route-key-arrive{color:var(--active-text)}
+ .route-key-inside{color:var(--green)}
+ .route-key-leave{color:var(--accent)}
+ .route-list-toolbar{gap:4px;margin:3px 0 2px}
+ .route-list-toolbar input,.route-list-toolbar select{padding:5px 7px}
+ .route-list-heading{margin:0 0 3px}
+ .route-list-heading p{font-size:10px}
+ .v20-import-notice{margin:2px 0;padding:3px 6px;gap:3px;font-size:10px}
+ .v20-import-notice .route-repair-link{min-height:29px;font-size:10px}
+}
+@media(max-width:374px){
+ .route-list-table{--compact-route-width:41px;--compact-number-width:29px;--compact-control-width:32px;--compact-action-width:108px}
+ .route-list-table thead tr,.route-list-table tbody tr.route-compact-row{column-gap:2px;padding-left:3px;padding-right:3px}
+ .route-list-table .route-row-actions{gap:2px}
+ .route-list-table .route-row-actions .route-inline-control{height:35px;min-height:35px;max-height:35px}
+ .route-inline-control .route-compact-icon{width:16px;height:16px}
+ .route-list-table .route-row-actions .route-clock{font-size:9px;min-width:33px;padding:3px}
+ .route-list-table .route-row-actions .route-clock.time-up{font-size:8px;padding:3px 2px}
+ .route-driver-info strong{font-size:11px}
+}
+@media(min-width:600px) and (max-width:900px){
+ .route-list-table{--compact-control-width:40px;--compact-action-width:132px;--compact-number-width:48px}
+ .route-list-table tbody tr.route-compact-row{min-height:44px}
+ .route-driver-info strong{font-size:13px}
+}
+.route-head-short{display:none}
+.route-list-table th button .route-head-full,.route-list-table th button .route-head-short{color:inherit;margin:0;font-size:inherit}
+@media(max-width:900px){
+ .route-head-full{display:none}
+ .route-head-short{display:inline}
+}
