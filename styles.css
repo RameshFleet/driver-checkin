@@ -261,3 +261,21 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
  .route-list-edit-cell button{min-height:44px;font-size:11px;padding:4px 7px}
  .route-list-driver-id{font-size:10px}
 }
+
+/* V18.1.1 — mobile header: logo always fits its own column.
+   Explicit rows keep the four workspace tabs and sticky filters aligned. */
+@media(max-width:900px){
+ :root{--fo-mobile-header-height:108px}
+ header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:38px 50px;gap:5px 8px;padding:7px 10px;align-items:center}
+ header .brand{grid-column:1;grid-row:1;display:grid;grid-template-columns:clamp(76px,27vw,112px) minmax(0,1fr);gap:7px;min-width:0;align-items:center}
+ header .brand > span{display:block;min-width:0}
+ header .brand strong{font-size:clamp(10px,3vw,12px);line-height:1.2;white-space:normal;overflow-wrap:anywhere;letter-spacing:-.1px}
+ header .logo-tile{box-sizing:border-box;width:100%;min-width:0;max-width:none;height:34px;max-height:34px;padding:4px 5px;justify-content:center;align-items:center;overflow:hidden}
+ header .logo-tile img{display:block;width:100%;max-width:100%;min-width:0;height:auto;max-height:26px;object-fit:contain;object-position:center;flex:0 1 auto}
+ header .header-actions{grid-column:2;grid-row:1;justify-self:end;flex-wrap:nowrap;margin:0;min-width:0;gap:5px}
+ header .header-actions button{white-space:nowrap;min-height:32px;height:36px;padding:5px 8px}
+ header nav{grid-column:1/-1;grid-row:2;order:0;width:100%;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));padding:2px;gap:4px;align-items:stretch}
+ header nav .tab{min-width:0;min-height:44px;height:44px;padding:4px 2px;white-space:normal;overflow-wrap:normal;line-height:1.15}
+ #queueContent>.arrival-filters,.admin-v18-filters,.route-list-toolbar{top:var(--fo-mobile-header-height)}
+ .route-list-table th{top:calc(var(--fo-mobile-header-height) + 48px)}
+}
