@@ -279,3 +279,87 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
  #queueContent>.arrival-filters,.admin-v18-filters,.route-list-toolbar{top:var(--fo-mobile-header-height)}
  .route-list-table th{top:calc(var(--fo-mobile-header-height) + 48px)}
 }
+
+/* V19 — compact roster, common status controls, both daily route views */
+.v19-date-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:5px 0 8px}
+.v19-date-tools label{margin:0}
+.v19-date-tools input{width:auto;max-width:180px;margin:0}
+.v19-date-tools button{min-height:40px}
+.v19-route-tools{border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+.v19-route-tools>summary{cursor:pointer;font-weight:700;padding:3px 0}
+.v19-route-tools .v18-route-tools{margin-top:10px}
+.v19-roster-heading{margin:10px 0 4px}
+.route-list-toolbar{gap:6px}
+.route-list-toolbar select{width:auto;max-width:145px;min-width:0;margin:0}
+.route-list-toolbar input{margin:0}
+.route-list-table th:first-child{width:17%}
+.route-list-table th:nth-child(2){width:38%}
+.route-list-table th:nth-child(3){width:13%}
+.route-list-table th:last-child:not([hidden]){width:32%}
+.route-list-table .route-arrival-cell{font-variant-numeric:tabular-nums}
+.route-list-table .route-arrival-cell strong{color:var(--active-text)}
+.route-row-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.route-row-actions button{margin:0;white-space:nowrap;line-height:1.15}
+.route-row-actions .route-mark-here{background:var(--green-bg);border-color:var(--green);color:var(--green);font-weight:750;min-height:44px}
+.route-row-actions .route-edit-small{min-height:44px}
+.route-status{display:inline-flex;align-items:center;min-height:23px;font-size:11px;font-weight:650;color:var(--muted);padding:3px 6px;border-radius:6px;line-height:1.15;background:var(--soft)}
+.route-status-inside{background:var(--green-bg);color:var(--green)}
+.route-status-left{background:var(--active);color:var(--active-text)}
+.route-status-unassigned{background:var(--soft);color:var(--muted)}
+.route-status-waiting{color:var(--active-text);background:var(--active)}
+#adminRouteListContent{min-width:0}
+#adminRouteListMessage,#routeListMessage{margin:5px 0}
+@media(max-width:900px){
+ .route-list-page{padding:6px;max-width:100%}
+ .route-list-heading{gap:4px;margin-bottom:4px}
+ .route-list-heading p{font-size:11px;white-space:normal}
+ .route-list-actions button{min-height:40px;padding:5px 8px}
+ .route-list-toolbar{gap:5px;min-height:48px;padding:3px 0}
+ .route-list-toolbar input,.route-list-toolbar select{min-height:40px;font-size:13px;padding:5px 6px}
+ .route-list-toolbar select{max-width:114px}
+ .route-list-toolbar span{font-size:10px}
+ .route-list-table th:first-child{width:16%}
+ .route-list-table th:nth-child(2){width:34%}
+ .route-list-table th:nth-child(3){width:13%}
+ .route-list-table th:last-child:not([hidden]){width:37%}
+ .route-list-table th,.route-list-table td{padding:4px 5px;font-size:12px;line-height:1.25}
+ .route-list-table th button{min-height:36px;font-size:11px}
+ .route-list-table th button span{margin-left:0}
+ .route-list-table .route-list-code{letter-spacing:0}
+ .route-list-driver-id{font-size:10px;margin-top:1px}
+ .route-row-actions{gap:3px}
+ .route-row-actions button{font-size:11px;padding:4px 6px;min-height:44px}
+ .route-status{font-size:10px;padding:3px 4px}
+ .v19-date-tools input{min-height:38px;padding:5px 7px}
+ .v19-date-tools button{min-height:38px;padding:5px 8px}
+ #routesScreen .screen-heading{margin-bottom:5px}
+ #routesScreen .screen-heading p.muted{font-size:11px;margin:3px 0}
+ #adminRouteListContent .route-list-toolbar{position:static}
+ #adminRouteListContent .route-list-table th{top:var(--fo-mobile-header-height)}
+ #adminRouteListContent .route-list-toolbar span{font-size:10px}
+}
+@media(max-width:480px){
+ #routeListCount{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+ #adminRouteListCount{font-size:9px}
+ .route-list-table th:first-child{width:17%}
+ .route-list-table th:nth-child(2){width:33%}
+ .route-list-table th:nth-child(3){width:13%}
+ .route-list-table th:last-child:not([hidden]){width:37%}
+ .route-list-table th,.route-list-table td{padding:3px 4px}
+ .route-row-actions{gap:3px}
+ .route-row-actions button{padding:4px 5px;font-size:10px}
+ .route-row-actions .route-mark-here{min-height:44px}
+ .route-row-actions .route-edit-small{min-height:44px}
+}
+@media(max-width:360px){
+ .route-list-table th,.route-list-table td{padding:3px}
+ .route-list-table th:first-child{width:17%}
+ .route-list-table th:nth-child(2){width:32%}
+ .route-list-table th:nth-child(3){width:13%}
+ .route-list-table th:last-child:not([hidden]){width:38%}
+ .route-row-actions button{font-size:10px;padding:3px 4px}
+}
+@media(max-width:480px){
+ #adminRouteListCount{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+ .v19-roster-heading{font-size:16px}
+}

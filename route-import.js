@@ -21,19 +21,19 @@ const FO_ROUTES=(()=>{
   for(let i=0;i<Math.min(30,rows.length);i++){
    const h=rows[i].map(header);
    const route=h.findIndex(x=>routeNames.has(x)), id=h.findIndex(x=>driverNames.has(x)), assigned=h.indexOf("assigned");
-   if(route>=0&&(id>=0||assigned>=0))return {index:i,route,id,assigned};
+   if(route>=0)return {index:i,route,id,assigned};
   }
   return null;
  }
  function summarize(rows){
-  const h=findHeader(rows);if(!h)throw Error("Could not find Route ID and Driver ID (or Assigned) headers.");
-  const pairs=[],badRows=[],unassignedRows=[];let routeRows=0,empty=0;
+  const h=findHeader(rows);if(!h)throw Error("Could not find a Route ID column.");
+  const pairs=[],badRows=[],unassignedRows=[],routeIds=new Set();let routeRows=0,empty=0;
   for(let i=h.index+1;i<rows.length;i++){
    const row=rows[i],route=code(row[h.route]);
    const raw=String(row[h.id>=0?h.id:h.assigned]??"").trim();
    if(!route&&!raw){empty++;continue}
    if(!validRoute(route)){badRows.push(i+1);continue}
-   routeRows++;
+   routeRows++;routeIds.add(route);
    if(!raw){unassignedRows.push(i+1);continue}
    let id=h.id>=0?code(raw).replace(/-SC-V$/i,""):assignedId(raw);
    if(!validId(id)){badRows.push(i+1);continue}
@@ -41,7 +41,7 @@ const FO_ROUTES=(()=>{
   }
   if(!routeRows)throw Error("No route rows found in the file.");
   if(pairs.length>10000)throw Error("The file contains too many assignments (maximum 10000).");
-  return {pairs,routeRows,unassigned:unassignedRows.length,badRows,emptyRows:empty};
+  return {pairs,routeIds:[...routeIds],routeRows,unassigned:unassignedRows.length,badRows,emptyRows:empty};
  }
  function parseDelimited(text,delim){
   const rows=[];let row=[],field="",quoted=false,afterQuote=false;
@@ -65,7 +65,7 @@ const FO_ROUTES=(()=>{
  function parseCSV(text){
   let last;
   for(const d of [",",";","\t"]){try{const rows=parseDelimited(text,d);if(findHeader(rows))return summarize(rows)}catch(e){last=e}}
-  throw Error(last?.message||"File must contain Route ID and Driver ID or Assigned columns.");
+  throw Error(last?.message||"File must contain a Route ID column.");
  }
  function decodeText(buf){
   const a=new Uint8Array(buf);
