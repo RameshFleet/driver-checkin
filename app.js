@@ -33,6 +33,10 @@ function clock(t){const d=new Date(t);return Number.isNaN(+d)?"—":new Intl.Dat
 function roleWording(text){return String(text??"").replace(/\bsorters?\b/gi,m=>m.toLowerCase().endsWith("s")?"Co-ordinators":"Co-ordinator")}
 function message(id,text,type="error"){const el=$(id);el.textContent=roleWording(text);el.className="message "+type;el.setAttribute("role",type==="error"?"alert":"status");el.hidden=false}
 function hide(id){$(id).hidden=true}
+// V23.1: an intentional supervisor restriction is informational, not an error.
+const LIST_RESTRICTED_NOTICE="Arrival and Route Lists are restricted by your supervisor. Driver check-in remains available.";
+function showListRestriction(id){message(id,LIST_RESTRICTED_NOTICE,"restricted")}
+
 
 /* ---------- Theme (dark mode) ---------- */
 function applyTheme(t){document.documentElement.dataset.theme=t;document.querySelector('meta[name="theme-color"]').content=t==="dark"?"#131b28":"#ffffff";const b=$("themeToggle"),dark=t==="dark";b.textContent=dark?"Light mode":"Dark mode";b.setAttribute("aria-label",dark?"Switch to light theme":"Switch to dark theme");b.setAttribute("aria-pressed",String(dark))}
@@ -243,6 +247,7 @@ function switchWorkspace(view,scroll=true,preferredRouteRole=null){
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>switchWorkspace(b.dataset.view));
 $("openArrivalList").onclick=()=>switchWorkspace("arrivals");
 $("backToCheckin").onclick=()=>switchWorkspace("checkin");
+$("queueLogout").onclick=()=>logout("sorter");
 
 /* ---------- V15: bilingual sharing and server-backed warehouse entry status ---------- */
 // Selection is in-memory, tied to the exact arrival identity, status version
@@ -575,7 +580,7 @@ let queueRequest=0,queueRows=[];
 function clearQueueDisplay(text,keepPreferences=false){
  clearPollSlot("queue"); ++queueRequest;queueRows=[];resetArrivalShare("sorter");
  $("queueContent").hidden=true;$("queueBody").textContent="";$("queueV18Overview").textContent="";$("queueActivityStatus").textContent="";
- $("queueDate").textContent=text;$("queueCount").textContent=$("latestNumber").textContent="—";
+ $("queueDate").className="muted";$("queueDate").setAttribute("role","status");$("queueDate").hidden=false;$("queueDate").textContent=text;$("queueCount").textContent=$("latestNumber").textContent="—";
  $("queueResultCount").textContent="";if(!keepPreferences){$("queueSearch").value="";$("queueFilter").value="all"}
 }
 function searchFold(x){return String(x??"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim()}
@@ -603,19 +608,20 @@ function renderQueueRows(){
 $("queueSearch").oninput=renderQueueRows;$("queueFilter").onchange=renderQueueRows;
 async function loadQueue(passive=false){
  const s=sessions.sorter;if(!s||$("arrivalView").hidden)return false;
+ $("queueIdentity").textContent=s.displayName?"Signed in as "+s.displayName:"";
  const n=++queueRequest;
  try{
   const d=await readListSnapshot("queue","queue",null,"sorter",passive,()=>api("/api/checkins/today",{},"sorter"));if(n!==queueRequest||sessions.sorter!==s||$("arrivalView").hidden)return false;
-  if(!Array.isArray(d.arrivals)||!d.date)throw Error("Invalid arrival list response.");
+  if(!Array.isArray(d.arrivals)||!d.date||typeof d.visible!=="boolean")throw Error("Invalid arrival list response.");
   $("queueContent").hidden=d.visible!==true;
-  if(d.visible!==true){clearQueueDisplay("Arrival and Route Lists are restricted by supervisor. You can still check in drivers.");return false}
+  if(d.visible===false){clearQueueDisplay("");showListRestriction("queueDate");return false}
   applyWarehousePolicy(d);renderOverview("queueV18Overview",d.dashboard);const rows=d.arrivals.slice().sort((a,b)=>a.entryNumber-b.entryNumber);const changed=JSON.stringify(queueRows)!==JSON.stringify(rows);queueRows=rows;
-  $("queueDate").textContent=d.date+" · Warehouse local time";$("queueCount").textContent=rows.length;$("latestNumber").textContent=rows.length?rows.at(-1).entryNumber:"—";
+  $("queueDate").className="muted";$("queueDate").setAttribute("role","status");$("queueDate").hidden=false;$("queueDate").textContent=d.date+" · Warehouse local time";$("queueCount").textContent=rows.length;$("latestNumber").textContent=rows.length?rows.at(-1).entryNumber:"—";
   const previousReady=shareStates.sorter.ready,previousTimer=!!shareStates.sorter.timerClock;
   const admissionReady=setArrivalShareRows("sorter",rows,d.date,d.admissionEnabled,d);
   if(!admissionReady)$("queueDate").textContent=d.date+" · Install the V15 database update to enable warehouse entry status and sharing.";
   if(changed||previousReady!==admissionReady||previousTimer!==!!shareStates.sorter.timerClock||!$("queueBody").innerHTML)renderQueueRows();else syncArrivalShare("sorter");return true;
- }catch(e){if(n===queueRequest&&sessions.sorter===s&&!$("arrivalView").hidden){clearQueueDisplay("Unable to refresh: "+roleWording(e.message));}return false}
+ }catch(e){if(n===queueRequest&&sessions.sorter===s&&!$("arrivalView").hidden){clearQueueDisplay("");message("queueDate","Unable to refresh: "+roleWording(e.message));}return false}
 }
 $("queueRefresh").onclick=loadQueue;
 function toggleGuest(checked,idWrap,idInput,nameWrap,nameInput){$(idWrap).hidden=checked;$(idInput).required=!checked;$(idInput).disabled=checked;$(nameWrap).hidden=!checked;$(nameInput).required=checked;$(nameInput).disabled=!checked}
@@ -1140,7 +1146,7 @@ function clearRouteList(keepPreferences=false){
  $("mainRestoreRoutes").hidden=true;
  clearPollSlot("roster-main"); if(compactDriverDetailsSurface==="main")closeCompactDriverDetails();
  ++routeListRequest;routeListRows=[];routeListDate="";routeListCanEdit=routeListCanMark=false;routeRosterClock=null;routeRosterImportUnassigned=0;$("routeListContent").hidden=true;
- $("routeListBody").textContent=$("routeListCount").textContent=$("routeListDate").textContent="";if(!keepPreferences){$("routeListSearch").value="";$("routeListFilter").value="all";routeListOrder="route";routeListDirection=1}
+ $("routeListBody").textContent=$("routeListCount").textContent=$("routeListDate").textContent=$("routeListIdentity").textContent="";if(!keepPreferences){$("routeListSearch").value="";$("routeListFilter").value="all";routeListOrder="route";routeListDirection=1}
  hide("routeListMessage");if(routeListEditTarget?.surface==="main")closeRouteListEdit();
 }
 function clearSupervisorRouteList(keepPreferences=false){
@@ -1237,18 +1243,24 @@ function validateRoster(d,canEdit,canMark){
  ||(canEdit&&(typeof x.version!=="string"||(x.rowKind==="unassigned"?(x.driverId!=null||x.arrivalId!=null):((typeof x.driverId==="string")===(typeof x.arrivalId==="string")))))))throw Error("Could not verify route assignments. Refresh the list.");
  return true;
 }
+function showRouteListIdentity(){
+ const s=sessions[routeListRole];
+ $("routeListIdentity").textContent=s?.displayName?"Signed in as "+s.displayName:"";
+ $("routeListBack").textContent=routeListRole==="admin"&&!sessions.sorter?"← Supervisor":"← Check-in";
+}
 async function loadRouteList(passive=false){
- if(!routeListVisible())return false;if(navigator.onLine===false){clearRouteList();message("routeListMessage","Offline. Reconnect to view the Route List.");return false}
+ if(!routeListVisible())return false;showRouteListIdentity();if(navigator.onLine===false){clearRouteList();showRouteListIdentity();message("routeListMessage","Offline. Reconnect to view the Route List.");return false}
  const role=routeListRole,s=sessions[role],n=++routeListRequest;
  try{
   const d=await readListSnapshot("roster-main","roster",null,role,passive,()=>rpc("fo_v20_route_list",{p_as_admin:role==="admin",p_date:null},role));
   if(n!==routeListRequest||!routeListVisible()||routeListRole!==role||sessions[role]!==s)return false;
   const canEdit=role==="admin"&&s.canAdmin===true&&d?.canEdit===true,canMark=d?.canMark===true;
-  if(!validateRoster(d,canEdit,canMark)){clearRouteList();message("routeListMessage","Both lists are restricted by supervisor. Driver check-in remains available.");return false}
+  if(d?.visible===false&&Array.isArray(d.rows)&&typeof d.date==="string"){clearRouteList();showRouteListIdentity();showListRestriction("routeListMessage");return false}
+  if(!validateRoster(d,canEdit,canMark))throw Error("Could not verify route list access. Refresh and try again.");
   if(routeListEditTarget?.surface==="main"&&(!canEdit||(routeListDate&&routeListDate!==d.date)))closeRouteListEdit();
   applyWarehousePolicy(d);routeListRows=d.rows;routeListDate=d.date;routeListCanEdit=canEdit;routeListCanMark=canMark;routeRosterClock=rosterClock(d);routeRosterImportUnassigned=(Number(d.importUnassignedRows)||0)+(Number(d.importUnknownIds)||0);
   $("routeListContent").hidden=false;hide("routeListMessage");renderRouteList();return true;
- }catch(e){if(n===routeListRequest&&routeListVisible()&&sessions[role]===s){clearRouteList();message("routeListMessage",e.message)}return false}
+ }catch(e){if(n===routeListRequest&&routeListVisible()&&sessions[role]===s){clearRouteList();showRouteListIdentity();message("routeListMessage",e.message)}return false}
 }
 async function loadSupervisorRouteList(passive=false){
  if(!adminRosterVisible())return false;
@@ -1267,6 +1279,10 @@ async function refreshRouteSurfaces(){
 }
 $("routeListRefresh").onclick=loadRouteList;
 $("routeListLogout").onclick=()=>logout(routeListRole);
+$("routeListBack").onclick=()=>{
+ if(routeListRole==="admin"&&!sessions.sorter)switchWorkspace("supervisor");
+ else switchWorkspace("checkin");
+};
 for(const [surface,p] of [["main","routeList"],["admin","adminRouteList"]]){
  $(p+"Search").oninput=$(p+"Filter").onchange=()=>renderRoster(surface);
  for(const [key,label] of [["name","Name"],["route","Route"],["arrival","Arrival"]])$(p+"Sort"+label).onclick=()=>changeRouteListSort(key,surface);

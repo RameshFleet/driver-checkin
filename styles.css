@@ -627,3 +627,32 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
 .v221-bulk-confirm{border:1px solid var(--red);border-radius:8px;padding:10px}
 .v221-bulk-confirm h4{margin:0 0 5px;color:var(--red)}
 @media(max-width:600px){.v221-bulk-tools button{flex:1 1 44%;font-size:12px;min-height:44px}.v221-bulk-list{max-height:240px}}
+
+/* V23.1 — identical Arrival List and Route List headers and restricted state.
+   Do not change route/arrival row layouts or action behavior. */
+body:has(#arrivalView:not([hidden])) .intro,
+body:has(#routeListView:not([hidden])) .intro{display:none}
+.panel.list-page{width:100%;max-width:1140px;margin:0 auto;padding:24px}
+.list-page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.list-page-title{min-width:0}
+.list-page-heading h2{font-size:24px;line-height:1.2;margin:0}
+.list-page-heading p{margin:3px 0;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.list-page-heading p.eyebrow{font-size:11px;display:block;margin:0 0 5px}
+.list-page-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:auto}
+.list-page-actions button{min-height:44px;padding:8px 12px;font-size:13px;white-space:nowrap}
+#queueDate:not(.message),#routeListDate{margin:6px 0 10px;font-size:12px;line-height:1.4}
+.list-page .message.restricted{margin:0;padding:13px 15px;border:1px solid var(--border);border-radius:10px;background:var(--soft);color:var(--text);font-size:14px;line-height:1.5}
+@media(max-width:900px){
+ .panel.list-page{padding:9px;max-width:100%}
+ .list-page-heading{gap:6px;margin:0 0 8px}
+ .list-page-heading h2{font-size:20px}
+ .list-page-heading p{font-size:11px}
+ .list-page-heading p.eyebrow{display:none}
+ .list-page-actions button{min-height:44px;padding:5px 8px;font-size:12px}
+ .list-page .message.restricted{padding:10px 12px;font-size:13px}
+}
+@media(max-width:600px){
+ .list-page-heading{display:grid;grid-template-columns:minmax(0,1fr)}
+ .list-page-actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;width:100%}
+ .list-page-actions button{min-width:0;font-size:12px;padding:5px 4px}
+}
