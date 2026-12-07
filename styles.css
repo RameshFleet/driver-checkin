@@ -564,3 +564,51 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
 .route-remove-section{border-top:1px solid var(--border);margin-top:12px;padding-top:12px;display:grid;gap:5px}
 #routeListRemove{background:var(--red-bg);color:var(--red);border-color:var(--red);min-height:44px;font-weight:750;width:100%}
 .route-remove-section p{margin:0}
+
+/* V22 — compact controls and recovery tools, retaining the existing layout. */
+.v22-recovery,.v22-settings{border:1px solid var(--border);border-radius:10px;padding:9px 11px;margin:8px 0;background:var(--surface)}
+.v22-recovery summary{cursor:pointer;font-size:13px;font-weight:750;min-height:36px;display:flex;align-items:center;gap:7px}
+.v22-recovery summary::before{content:"▸";color:var(--muted)}
+.v22-recovery[open] summary::before{content:"▾"}
+.v22-recovery summary span{margin-left:auto;color:var(--muted);font-size:11px}
+.v22-recovery p{margin:5px 0}
+.v22-recovery button{min-height:40px;margin:3px 4px 3px 0}
+.v22-confirm{background:var(--red-bg);border:1px solid var(--red);border-radius:8px;padding:8px;margin:8px 0;color:var(--red)}
+.v22-confirm input{max-width:220px}
+.v22-check{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:13px;line-height:1.4}
+.v22-check input{width:20px;height:20px;flex:none;margin:0}
+.v22-removed-list{display:grid;gap:3px}
+.v22-removed-row{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--border);gap:8px;padding:3px 0}
+.v22-removed-row button{min-width:88px}
+.v22-settings h3{margin:0 0 4px}
+.v22-setting-line{display:flex;align-items:center;gap:8px}
+.v22-setting-line input{max-width:150px;width:100%}
+#confirmText{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto}
+@media(max-width:900px){
+ /* Keep route row one line and improve the usability of the remaining
+    Arrive/Exit and Edit controls. On small phones the 3rd slot is timer. */
+ .route-list-table{--compact-action-width:126px;--compact-control-width:40px}
+ .route-list-table .route-row-actions .route-inline-control{height:42px;min-height:42px;max-height:42px}
+ .route-list-table tbody tr.route-compact-row{min-height:46px}
+ .route-driver-info{min-height:42px}
+ .route-list-table .route-row-actions .route-clock{min-width:36px;max-width:42px}
+ .arrival-card-table .v20-arrival-actions button,.arrival-card-table .v20-arrival-actions .admission-toggle{min-height:44px}
+ .v22-recovery,.v22-settings{padding:6px 8px;margin:5px 0}
+ .v22-recovery summary{min-height:44px}
+ .v22-recovery button,.v22-setting-line button{min-height:44px}
+ .v22-recovery[open] .v22-removed-row{min-height:46px}
+ .v22-check{min-height:44px}
+ .route-list-toolbar input,.route-list-toolbar select,.arrival-filters input,.arrival-filters select{min-width:0;min-height:44px;font-size:16px}
+ .arrival-quick-actions{padding-bottom:max(6px,env(safe-area-inset-bottom))}
+ dialog{max-width:calc(100vw - 16px);max-height:calc(100dvh - 24px);overflow:auto}
+}
+@media(max-width:374px){
+ .route-list-table{--compact-control-width:37px;--compact-action-width:116px}
+ .route-list-table .route-row-actions .route-inline-control{height:42px;min-height:42px;max-height:42px}
+ .route-driver-info strong{font-size:11px}
+}
+.v22-route-recovery-link{width:auto;font-size:12px;min-height:36px;margin:0 0 3px;padding:5px 8px}
+@media(max-width:900px){.v22-route-recovery-link{min-height:44px}}
+@media(max-width:900px){
+ #routeListContent .route-list-table thead{top:calc(var(--fo-mobile-header-height) + 54px)}
+}

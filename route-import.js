@@ -27,21 +27,24 @@ const FO_ROUTES=(()=>{
  }
  function summarize(rows){
   const h=findHeader(rows);if(!h)throw Error("Could not find a Route ID column.");
-  const pairs=[],badRows=[],unassignedRows=[],routeIds=new Set();let routeRows=0,empty=0;
+  const pairs=[],badRows=[],unassignedRows=[],formulaRows=[],routeFormulaRows=[],routeIds=new Set();let routeRows=0,empty=0;
+  const driverCol=h.id>=0?h.id:h.assigned;
   for(let i=h.index+1;i<rows.length;i++){
-   const row=rows[i],route=code(row[h.route]);
-   const raw=String(row[h.id>=0?h.id:h.assigned]??"").trim();
+   const row=rows[i],route=code(row[h.route]),rowNumber=row.excelRow??i+1;
+   const raw=String(row[driverCol]??"").trim();
+   if(row.formulas?.includes(h.route)||/^=/.test(route)){routeFormulaRows.push(rowNumber);badRows.push(rowNumber);continue}
+   if(row.formulas?.includes(driverCol)||/^=/.test(raw)){formulaRows.push(rowNumber);if(validRoute(route)){routeRows++;routeIds.add(route);unassignedRows.push(rowNumber)}else badRows.push(rowNumber);continue}
    if(!route&&!raw){empty++;continue}
-   if(!validRoute(route)){badRows.push(i+1);continue}
+   if(!validRoute(route)){badRows.push(rowNumber);continue}
    routeRows++;routeIds.add(route);
-   if(!raw){unassignedRows.push(i+1);continue}
+   if(!raw){unassignedRows.push(rowNumber);continue}
    let id=h.id>=0?code(raw).replace(/-SC-V$/i,""):assignedId(raw);
-   if(!validId(id)){badRows.push(i+1);continue}
+   if(!validId(id)){badRows.push(rowNumber);continue}
    pairs.push({driverId:id,routeId:route});
   }
   if(!routeRows)throw Error("No route rows found in the file.");
   if(pairs.length>10000)throw Error("The file contains too many assignments (maximum 10000).");
-  return {pairs,routeIds:[...routeIds],routeRows,unassigned:unassignedRows.length,badRows,emptyRows:empty};
+  return {pairs,routeIds:[...routeIds],routeRows,unassigned:unassignedRows.length,badRows,emptyRows:empty,hasDriverColumn:driverCol>=0,formulaRows,routeFormulaRows};
  }
  function parseDelimited(text,delim){
   const rows=[];let row=[],field="",quoted=false,afterQuote=false;
@@ -134,14 +137,15 @@ const FO_ROUTES=(()=>{
    const doc=xml(await read(path));const rows=[];
    for(const r of tags(doc,"row")){
     if(rows.length>=MAX_ROWS)throw Error("Too many Excel rows.");
-    const row=[];
+    const row=[],formulas=[];
     for(const c of tags(r,"c")){
      const col=cellCol(c.getAttribute("r"));if(col<0||col>=MAX_COLS)continue;
      const type=c.getAttribute("t"),value=tags(c,"v")[0]?.textContent??"";
-     if(tags(c,"f").length){row[col]="";continue} // never evaluate formulas or trust cached assignment formulas
+     if(tags(c,"f").length){row[col]="";formulas.push(col);continue} // never evaluate formulas or trust cached assignment formulas
      row[col]=type==="s"?shared[Number(value)]??"":type==="inlineStr"?tags(c,"t").map(x=>x.textContent).join(""):value;
     }
-    rows.push(Array.from({length:row.length},(_,i)=>row[i]??""));
+    const normalized=Array.from({length:row.length},(_,i)=>row[i]??"");
+    normalized.excelRow=Number(r.getAttribute("r"))||rows.length+1;normalized.formulas=formulas;rows.push(normalized);
    }
    if(findHeader(rows))matches.push(summarize(rows));
    if(matches.length>1)throw Error("More than one worksheet has route headers. Save the desired worksheet as CSV.");
