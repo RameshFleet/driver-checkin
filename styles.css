@@ -612,3 +612,18 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
 @media(max-width:900px){
  #routeListContent .route-list-table thead{top:calc(var(--fo-mobile-header-height) + 54px)}
 }
+
+/* V22.1 — compact supervisor-only bulk route removal */
+.v221-bulk summary{color:var(--red)}
+.v221-bulk-tools{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0}
+.v221-bulk-tools button{flex:1 1 auto;margin:0}
+.v221-bulk-list{max-height:260px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:8px}
+.v221-bulk-row{display:grid;grid-template-columns:22px minmax(60px,auto) minmax(0,1fr);align-items:center;gap:8px;padding:8px;margin:0;min-height:44px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px}
+.v221-bulk-row:last-child{border-bottom:0}
+.v221-bulk-row input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
+.v221-bulk-row span{overflow-wrap:anywhere}
+.v221-bulk-row:has(input:checked){background:var(--soft)}
+.v221-bulk-codes{max-height:112px;overflow:auto;overflow-wrap:anywhere;background:var(--surface);padding:8px;border-radius:6px}
+.v221-bulk-confirm{border:1px solid var(--red);border-radius:8px;padding:10px}
+.v221-bulk-confirm h4{margin:0 0 5px;color:var(--red)}
+@media(max-width:600px){.v221-bulk-tools button{flex:1 1 44%;font-size:12px;min-height:44px}.v221-bulk-list{max-height:240px}}

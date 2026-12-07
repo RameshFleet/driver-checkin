@@ -96,7 +96,7 @@ async function readListSnapshot(slot,view,date,role,passive,fullRead){
 }
 
 /* ---------- Session state ---------- */
-function clearSession(role){clearPollRole(role);const wasRouteList=routeListRole===role&&!$("routeListView").hidden;if(wasRouteList||routeListRole===role)clearRouteList();resetArrivalShare(role);const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueIdentity").textContent="";clearQueueDisplay("Sign in to view today's list.");if(!$("arrivalView").hidden)switchWorkspace("checkin",false)}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras();clearRouteWorkspace();clearV22Admin();$("arrivalSearch").value="";$("adminArrivalFilter").value="all"}persist(role);if(wasRouteList)switchWorkspace(role==="admin"?"supervisor":"checkin",false)}
+function clearSession(role){clearPollRole(role);const wasRouteList=routeListRole===role&&!$("routeListView").hidden;if(wasRouteList||routeListRole===role)clearRouteList();resetArrivalShare(role);const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueIdentity").textContent="";clearQueueDisplay("Sign in to view today's list.");if(!$("arrivalView").hidden)switchWorkspace("checkin",false)}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;++visibilityRequest;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras();clearRouteWorkspace();clearV22Admin();$("arrivalSearch").value="";$("adminArrivalFilter").value="all"}persist(role);if(wasRouteList)switchWorkspace(role==="admin"?"supervisor":"checkin",false)}
 
 /* ---------- Network (with timeout) ---------- */
 async function request(path,body,token,method="POST"){
@@ -608,7 +608,7 @@ async function loadQueue(passive=false){
   const d=await readListSnapshot("queue","queue",null,"sorter",passive,()=>api("/api/checkins/today",{},"sorter"));if(n!==queueRequest||sessions.sorter!==s||$("arrivalView").hidden)return false;
   if(!Array.isArray(d.arrivals)||!d.date)throw Error("Invalid arrival list response.");
   $("queueContent").hidden=d.visible!==true;
-  if(d.visible!==true){clearQueueDisplay("Arrival list restricted by supervisor. You can still check in drivers.");return false}
+  if(d.visible!==true){clearQueueDisplay("Arrival and Route Lists are restricted by supervisor. You can still check in drivers.");return false}
   applyWarehousePolicy(d);renderOverview("queueV18Overview",d.dashboard);const rows=d.arrivals.slice().sort((a,b)=>a.entryNumber-b.entryNumber);const changed=JSON.stringify(queueRows)!==JSON.stringify(rows);queueRows=rows;
   $("queueDate").textContent=d.date+" · Warehouse local time";$("queueCount").textContent=rows.length;$("latestNumber").textContent=rows.length?rows.at(-1).entryNumber:"—";
   const previousReady=shareStates.sorter.ready,previousTimer=!!shareStates.sorter.timerClock;
@@ -642,8 +642,54 @@ $("driversBody").onclick=async e=>{
 
 /* ---------- Supervisor: arrivals and CSV ---------- */
 $("arrivalDate").value=localDate();let lastToday=localDate();
-async function loadVisibility(){const s=sessions.admin;if(!s)return;$("visibilityBtn").disabled=true;try{const d=await rpc("fo_v10_visibility",{p_visible:null},"admin");if(sessions.admin!==s)return;visibility=d.visible===true;$("visibilityLabel").textContent=visibility?"Authorized — Co-ordinators can view full arrivals":"Restricted — Co-ordinators cannot view the list";$("visibilityBtn").textContent=visibility?"Disable list":"Enable list";$("visibilityBtn").setAttribute("aria-pressed",String(visibility));$("visibilityBtn").disabled=false}catch(e){$("visibilityLabel").textContent="Could not verify access";message("adminMessage",e.message)}}
-$("visibilityBtn").onclick=async()=>{const s=sessions.admin;if(!s||visibility===null)return;if(!await confirmBox(visibility?"Restrict Co-ordinator access to arrivals?":"Authorize all signed-in Co-ordinators to view the full current arrival list?",visibility?"Disable":"Enable")||sessions.admin!==s)return;$("visibilityBtn").disabled=true;try{await rpc("fo_v10_visibility",{p_visible:!visibility},"admin");await loadVisibility();loadQueue()}catch(e){message("adminMessage",e.message);await loadVisibility()}};
+let visibilityRequest=0,visibilityBusy=false;
+function renderVisibility(value){
+ visibility=value;
+ $("visibilityLabel").textContent=value===true?"Authorized — Co-ordinators can view both Arrival List and Route List":value===false?"Restricted — both lists are hidden from Co-ordinators":"Could not verify list access";
+ $("visibilityBtn").textContent=value===true?"Disable both lists":"Enable both lists";
+ $("visibilityBtn").setAttribute("aria-pressed",String(value===true));
+ $("visibilityBtn").disabled=value===null||visibilityBusy;
+}
+async function loadVisibility(){
+ const s=sessions.admin,n=++visibilityRequest;if(!s)return;
+ $("visibilityBtn").disabled=true;
+ try{
+  const d=await rpc("fo_v10_visibility",{p_visible:null},"admin");
+  if(sessions.admin!==s||n!==visibilityRequest)return;
+  if(typeof d?.visible!=="boolean")throw Error("Could not verify list access.");
+  renderVisibility(d.visible);
+ }catch(e){if(sessions.admin===s&&n===visibilityRequest){renderVisibility(null);message("adminMessage",e.message)}}
+}
+function invalidateCoordinatorLists(){
+ clearQueueDisplay("Refreshing list access…",true);
+ if(routeListRole==="sorter")clearRouteList(true);
+ // Both list reads on all devices are still guarded by the same backend
+ // sorter_list_visible flag. Refresh any visible list in this browser now.
+}
+$("visibilityBtn").onclick=async()=>{
+ const s=sessions.admin,previous=visibility;
+ if(!s||previous===null||visibilityBusy)return;
+ visibilityBusy=true;$("visibilityBtn").disabled=true;
+ try{
+  if(!await confirmBox(previous?"Disable Co-ordinator access to both Arrival List and Route List? Driver check-in remains available.":"Enable Co-ordinator access to both Arrival List and Route List?",previous?"Disable both lists":"Enable both lists")||sessions.admin!==s||visibility!==previous)return;
+  ++visibilityRequest;invalidateCoordinatorLists();
+  try{
+   const d=await rpc("fo_v10_visibility",{p_visible:!previous},"admin");
+   if(sessions.admin!==s)return;
+   if(typeof d?.visible!=="boolean")throw Error("Could not verify the visibility change.");
+   renderVisibility(d.visible);
+  }catch(e){if(sessions.admin===s)message("adminMessage",e.message)}
+  finally{
+   if(sessions.admin===s){
+    invalidateCoordinatorLists();
+    await Promise.all([loadVisibility(),loadQueue(),loadRouteList()]);
+   }
+  }
+ }finally{
+  visibilityBusy=false;
+  if(sessions.admin===s)$("visibilityBtn").disabled=visibility===null;
+ }
+};
 function renderArrivals(){
  const q=$("arrivalSearch").value.trim().toLowerCase();
  const list=arrivals.filter(x=>arrivalMatches(x,q,$("adminArrivalFilter").value));
@@ -1098,6 +1144,7 @@ function clearRouteList(keepPreferences=false){
  hide("routeListMessage");if(routeListEditTarget?.surface==="main")closeRouteListEdit();
 }
 function clearSupervisorRouteList(keepPreferences=false){
+ clearBulkRoutes(true);
  clearPollSlot("roster-admin");clearPollSlot("routes-admin"); if(compactDriverDetailsSurface==="admin")closeCompactDriverDetails();
  ++adminRoster.request;adminRoster.rows=[];adminRoster.date="";adminRoster.canEdit=adminRoster.canMark=false;adminRoster.clock=null;adminRoster.importUnassignedRows=0;
  $("adminRouteListContent").hidden=true;$("adminRouteListBody").textContent=$("adminRouteListCount").textContent="";if(!keepPreferences){$("adminRouteListSearch").value="";$("adminRouteListFilter").value="all";adminRoster.order="route";adminRoster.direction=1}
@@ -1197,7 +1244,7 @@ async function loadRouteList(passive=false){
   const d=await readListSnapshot("roster-main","roster",null,role,passive,()=>rpc("fo_v20_route_list",{p_as_admin:role==="admin",p_date:null},role));
   if(n!==routeListRequest||!routeListVisible()||routeListRole!==role||sessions[role]!==s)return false;
   const canEdit=role==="admin"&&s.canAdmin===true&&d?.canEdit===true,canMark=d?.canMark===true;
-  if(!validateRoster(d,canEdit,canMark)){clearRouteList();message("routeListMessage","Route List access is restricted. Contact your supervisor.");return false}
+  if(!validateRoster(d,canEdit,canMark)){clearRouteList();message("routeListMessage","Both lists are restricted by supervisor. Driver check-in remains available.");return false}
   if(routeListEditTarget?.surface==="main"&&(!canEdit||(routeListDate&&routeListDate!==d.date)))closeRouteListEdit();
   applyWarehousePolicy(d);routeListRows=d.rows;routeListDate=d.date;routeListCanEdit=canEdit;routeListCanMark=canMark;routeRosterClock=rosterClock(d);routeRosterImportUnassigned=(Number(d.importUnassignedRows)||0)+(Number(d.importUnknownIds)||0);
   $("routeListContent").hidden=false;hide("routeListMessage");renderRouteList();return true;
@@ -1385,6 +1432,116 @@ document.querySelector('nav[role="tablist"]')?.addEventListener("keydown",e=>{
  const j=e.key==="Home"?0:e.key==="End"?tabs.length-1:(i+(e.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length;
  e.preventDefault();tabs[j].focus();tabs[j].click();
 });
+/* ---------- V23: supervisor-only recoverable bulk route removal ---------- */
+let bulkSnapshot=null,bulkSelected=new Set(),bulkReview=null,bulkRequest=0,bulkSaving=false;
+function bulkScope(s,date){
+ return !!s?.canAdmin&&sessions.admin===s&&adminRosterVisible()&&$("bulkRoutesPanel").open&&$("routeDate").value===date&&date===localDate()&&navigator.onLine!==false;
+}
+function clearBulkRoutes(close=false){
+ ++bulkRequest;bulkSnapshot=null;bulkSelected.clear();bulkReview=null;
+ $("bulkRoutesContent").hidden=true;$("bulkRoutesRows").textContent=$("bulkRoutesCount").textContent=$("bulkRoutesSelected").textContent="";
+ $("bulkRoutesSearch").value=$("bulkRoutesCodes").textContent=$("bulkRoutesEffect").textContent="";
+ $("bulkRoutesConfirm").hidden=true;$("bulkRoutesReview").disabled=$("bulkRoutesApply").disabled=true;
+ $("bulkRoutesRefresh").disabled=bulkSaving;hide("bulkRoutesMessage");
+ if(close)$("bulkRoutesPanel").open=false;
+}
+function bulkCurrent(p=bulkSnapshot){
+ return !!p&&bulkSnapshot===p&&bulkScope(p.s,p.date);
+}
+function bulkShown(){
+ const q=searchFold($("bulkRoutesSearch").value).split(/\s+/).filter(Boolean);
+ return (bulkSnapshot?.rows||[]).filter(x=>q.every(v=>searchFold(x.routeId+" "+x.driverNames).includes(v)));
+}
+function cancelBulkReview(){
+ bulkReview=null;$("bulkRoutesConfirm").hidden=true;$("bulkRoutesCodes").textContent=$("bulkRoutesEffect").textContent="";$("bulkRoutesApply").disabled=true;
+}
+function updateBulkSelection(){
+ const p=bulkSnapshot,selected=p?.rows.filter(x=>bulkSelected.has(x.routeId))||[],assigned=selected.filter(x=>x.assigned).length;
+ $("bulkRoutesSelected").textContent=selected.length+" selected · "+assigned+" assigned · "+(selected.length-assigned)+" unassigned";
+ $("bulkRoutesReview").disabled=!bulkCurrent()||bulkSaving||!selected.length;
+ $("bulkRoutesApply").disabled=!bulkCurrent()||bulkSaving||routeBusy||!bulkReview;
+}
+function renderBulkRows(){
+ if(!bulkCurrent())return;
+ const rows=bulkShown();
+ $("bulkRoutesRows").innerHTML=rows.map(x=>'<label class="v221-bulk-row"><input type="checkbox" data-bulk-route="'+esc(x.routeId)+'"'+(bulkSelected.has(x.routeId)?' checked':'')+(bulkSaving?' disabled':'')+'><strong>'+esc(x.routeId)+'</strong><span class="muted">'+esc(x.driverNames||(x.assigned?"Stored assignment":"Unassigned"))+'</span></label>').join("")||'<p class="muted small">No matching routes.</p>';
+ $("bulkRoutesCount").textContent="("+bulkSnapshot.rows.length+")";
+ updateBulkSelection();
+}
+async function loadBulkRoutes(){
+ const s=sessions.admin,date=$("routeDate").value;
+ if(bulkSaving)return;
+ clearBulkRoutes();
+ if(!bulkScope(s,date)){if(s?.canAdmin&&adminRosterVisible()&&$("bulkRoutesPanel").open)message("bulkRoutesMessage","Bulk removal is only available for today. Select today's delivery date.");return;}
+ const n=bulkRequest;$("bulkRoutesRefresh").disabled=true;message("bulkRoutesMessage","Loading routes…","success");
+ try{
+  const d=await rpc("fo_v23_bulk_routes",{p_date:date},"admin");
+  if(n!==bulkRequest||!bulkScope(s,date))return;
+  if(!d||d.date!==date||typeof d.revision!=="string"||!(/^[0-9a-f]{32}$/).test(d.revision)||!Array.isArray(d.rows)||d.rows.some(x=>!FO_ROUTES.validRoute(x.routeId)||typeof x.driverNames!=="string"||typeof x.assigned!=="boolean")||new Set(d.rows.map(x=>x.routeId)).size!==d.rows.length)
+   throw Error("Could not verify the bulk route list. Refresh and try again.");
+  bulkSnapshot={...d,s};$("bulkRoutesContent").hidden=false;hide("bulkRoutesMessage");renderBulkRows();
+ }catch(e){if(n===bulkRequest&&bulkScope(s,date))message("bulkRoutesMessage",e.message)}
+ finally{if(n===bulkRequest)$("bulkRoutesRefresh").disabled=false}
+}
+function selectBulkRows(kind){
+ if(!bulkCurrent()||bulkSaving)return;
+ cancelBulkReview();
+ if(kind==="clear")bulkSelected.clear();
+ else {
+  const rows=kind==="shown"?bulkShown():kind==="unassigned"?bulkSnapshot.rows.filter(x=>!x.assigned):bulkSnapshot.rows;
+  // Dedicated "all unassigned" never keeps a prior assigned selection.
+  if(kind==="unassigned"||kind==="all")bulkSelected.clear();
+  for(const x of rows)bulkSelected.add(x.routeId);
+ }
+ renderBulkRows();
+}
+$("bulkRoutesPanel").ontoggle=()=>{if($("bulkRoutesPanel").open){if(!bulkSnapshot)loadBulkRoutes()}else clearBulkRoutes()};
+$("bulkRoutesRefresh").onclick=loadBulkRoutes;
+$("bulkRoutesSearch").oninput=()=>{if(!bulkSaving){cancelBulkReview();renderBulkRows()}};
+$("bulkRoutesSelectShown").onclick=()=>selectBulkRows("shown");
+$("bulkRoutesSelectUnassigned").onclick=()=>selectBulkRows("unassigned");
+$("bulkRoutesSelectAll").onclick=()=>selectBulkRows("all");
+$("bulkRoutesClear").onclick=()=>selectBulkRows("clear");
+$("bulkRoutesRows").onchange=e=>{
+ const code=e.target.dataset?.bulkRoute;
+ if(!bulkCurrent()||bulkSaving||!bulkSnapshot.rows.some(x=>x.routeId===code))return;
+ cancelBulkReview();
+ if(e.target.checked)bulkSelected.add(code);else bulkSelected.delete(code);
+ updateBulkSelection();
+};
+$("bulkRoutesReview").onclick=()=>{
+ if(!bulkCurrent()||bulkSaving||!bulkSelected.size)return;
+ const p=bulkSnapshot,rows=p.rows.filter(x=>bulkSelected.has(x.routeId)),codes=rows.map(x=>x.routeId);
+ if(!codes.length||codes.length>10000)return;
+ const assigned=rows.filter(x=>x.assigned).length;
+ bulkReview={p,codes};$("bulkRoutesEffect").textContent="Remove "+codes.length+" route IDs for "+p.date+" ("+assigned+" with assignments, "+(codes.length-assigned)+" unassigned)? This clears only their route assignments, NOT driver or arrival records. They stay removed on re-import; restore as unassigned if needed.";
+ $("bulkRoutesCodes").textContent=codes.join(", ");$("bulkRoutesConfirm").hidden=false;
+ updateBulkSelection();$("bulkRoutesCancel").focus();
+};
+$("bulkRoutesCancel").onclick=cancelBulkReview;
+$("bulkRoutesApply").onclick=async()=>{
+ const r=bulkReview,p=r?.p;
+ if(!r||!bulkCurrent(p)||bulkSaving||routeBusy||routeListSaving||r.codes.length!==bulkSelected.size||r.codes.some(code=>!bulkSelected.has(code)))return;
+ const s=p.s,date=p.date;
+ bulkSaving=true;routeBusy=true;$("bulkRoutesRefresh").disabled=true;
+ updateBulkSelection();renderBulkRows();
+ try{
+  const d=await rpc("fo_v23_remove_routes",{p_date:date,p_routes:r.codes,p_revision:p.revision,p_confirmed:true},"admin");
+  if(d?.success!==true||d.date!==date||d.removedCount!==r.codes.length)throw Error("Removal could not be verified. Refresh to check the actual route list.");
+  if(sessions.admin!==s)return;
+  clearRoutePreview();pollSnapshots.clear();if(reportQuery)invalidateReport();
+  if(bulkCurrent(p))clearBulkRoutes();
+  await refreshRouteSurfaces();
+  if(adminRosterVisible())await loadRoutesAdmin();
+  if(adminRosterVisible()&&$("removedRoutesPanel").open)await loadRemovedRoutes();
+  if(bulkScope(s,date))message("bulkRoutesMessage",d.removedCount+" routes removed. Arrival records preserved. Use Restore removed routes to recover them.","success");
+ }catch(e){
+  if(bulkCurrent(p)){clearBulkRoutes();message("bulkRoutesMessage",e.message+" Refresh the bulk list before retrying.")}
+ }finally{
+  bulkSaving=false;routeBusy=false;$("bulkRoutesRefresh").disabled=false;updateBulkSelection();updateImportControls();
+ }
+};
+
 /* ---------- Restore, connectivity, timers ---------- */
 function saveTabNav(view){try{sessionStorage.setItem(TAB_NAV_KEY,JSON.stringify({view,section:adminSection,routeListRole}))}catch{}}
 async function restoreOne(stored,role,privileged){
