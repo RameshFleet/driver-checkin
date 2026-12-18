@@ -695,3 +695,80 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
  .route-list-toolbar input,.arrival-filters input{grid-column:1/-1;width:100%}
  .route-list-toolbar select,.arrival-filters select{width:100%;max-width:100%}
 }
+
+/* V24.1 | Arrival desk */
+:root{
+ --bg:#f1f5fa;--soft:#f5f8fc;--text:#102541;--muted:#4c607a;--border:#d4dfec;
+ --accent:#165bc3;--accent-hover:#1148a2;--active:#e4efff;--active-text:#144c9c;
+ --focus:#2677d7;--green:#06654e;--green-bg:#ddf7ef;--red:#ac2441;--red-bg:#ffebef;
+ --amber:#8a4b04;--amber-bg:#fff2d7;--violet:#6245af;
+ --shadow:0 2px 4px #0e2d5205,0 10px 28px #0e2d520b
+}
+:root[data-theme=dark]{
+ --bg:#0b1423;--surface:#131f32;--soft:#1b2c43;--text:#eef5ff;--muted:#afc2da;
+ --border:#334963;--active:#183863;--active-text:#a8cfff;--accent:#175bb8;--accent-hover:#206acd;
+ --green:#7ee6c5;--green-bg:#0f3c36;--red:#ffabbc;--red-bg:#482136;
+ --amber:#ffd48b;--amber-bg:#412f1b;--violet:#c7b7ff;--focus:#83beff;--shadow:0 8px 24px #0002
+}
+body{min-height:100vh;background:linear-gradient(160deg,var(--active) 0,transparent 24rem),var(--bg)}
+header{box-shadow:0 2px 12px #102c5109;border-top:3px solid var(--accent)}
+header nav{background:var(--soft)}
+header nav .tab.active,.admin-nav button.active{color:white;background:#154f9f;border-color:#154f9f;box-shadow:0 2px 5px #09284929}
+.admin-nav button.active .nav-glyph{color:inherit}
+#connection::before{content:"";display:inline-block;margin-right:6px;background:currentColor;width:7px;height:7px;border-radius:50%;vertical-align:1px}
+#connection[data-state=online]{color:var(--green)}
+#connection[data-state=offline]{color:var(--red)}
+.intro{border:0;border-radius:18px;color:#fff;padding:clamp(18px,3vw,34px);background:linear-gradient(118deg,#0d2444 12%,#123e73 70%,#0a6476);position:relative;isolation:isolate;overflow:hidden}
+.intro::after{content:"";position:absolute;inset:0 0 0 62%;z-index:-1;background:repeating-radial-gradient(ellipse at 100% 160%,transparent 0 21px,#95e4ff26 22px 23px,transparent 24px 37px);pointer-events:none}
+.intro p{color:#96e7ef}.intro div{color:#e1edff}.intro h1{color:white}
+.eyebrow{color:var(--active-text)}
+button.primary:not(.danger-action){color:white;background:linear-gradient(115deg,#124fad,#08699d);border-color:#1459ac;box-shadow:0 3px 8px #093c881c}
+button.primary:not(.danger-action):enabled:hover{background:#124993}
+input:not([type=checkbox]):focus,select:focus,textarea:focus{border-color:var(--focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 17%,transparent)}
+dialog{border:1px solid var(--border);box-shadow:0 24px 80px #06142652;border-radius:18px}
+dialog::backdrop{background:#06183391;backdrop-filter:blur(3px)}
+#rogersChoices label:has(input:checked){background:var(--amber-bg);color:var(--amber)}
+#rogersChoices label{padding-inline:6px;border-radius:6px}
+#rogersEdit{color:var(--amber);background:var(--amber-bg);border-color:currentColor}
+.v18-metrics>:is(div,button){
+ --tone:var(--active-text);color:var(--tone);text-align:left;margin:0;min-width:0;width:100%;
+ border-radius:10px;padding:9px 10px;border:1px solid var(--border);border-top:3px solid var(--tone);
+ background:var(--soft);background:color-mix(in srgb,var(--tone) 6%,var(--surface));overflow-wrap:anywhere
+}
+.v18-metrics>:nth-child(2),.v18-metrics>:nth-child(7){--tone:var(--amber)}
+.v18-metrics>:nth-child(3){--tone:var(--green)}
+.v18-metrics>:nth-child(4){--tone:var(--violet)}
+.v18-metrics>:is(div,button).attention{--tone:var(--red)}
+.v18-metrics small{font-weight:650}
+.v18-metrics strong{font-weight:780;letter-spacing:-.025em}
+.v18-metrics>button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--tone);border-color:var(--tone)}
+.v18-metrics>button small::after{content:" ↗";font-size:.94em;color:var(--tone)}
+.route-status-waiting,.arrival-card .admission-chip:not(.inside):not(.departed){background:var(--amber-bg);color:var(--amber)}
+.route-status-left,.admission-chip.departed{color:var(--violet);background:color-mix(in srgb,var(--violet) 10%,var(--surface))}
+.route-compact-row[data-route-status=inside],.arrival-card:has(.admission-chip.inside){box-shadow:inset 3px 0 var(--green)}
+.route-compact-row[data-route-status=waiting]{box-shadow:inset 3px 0 var(--amber)}
+.arrival-card.overdue-row{box-shadow:inset 3px 0 var(--red)}
+.arrival-card:has(.card-select input:checked) td{background:var(--active)}
+@media(max-width:760px){
+ .intro{padding:16px;border-radius:13px}.intro::after{inset-inline-start:80%}
+ .v18-metrics>:is(div,button){padding:6px 4px;border-radius:7px;min-height:52px}
+ .v18-metrics small{font-size:10px}.v18-metrics strong{font-size:17px}
+ .v18-metrics>button small::after{content:none}
+}
+@media(hover:hover){
+ .route-compact-row:hover td,.arrival-card:hover td{background-color:var(--active)}
+ .v18-metrics>button:hover{border-color:var(--tone);box-shadow:inset 0 0 0 1px var(--tone)}
+}
+@keyframes deskIn{from{opacity:.5;translate:0 5px}to{opacity:1;translate:0 0}}
+@keyframes deskCheck{0%{scale:.72}62%{scale:1.1}100%{scale:1}}
+@keyframes deskCount{0%{scale:1}40%{scale:1.09}100%{scale:1}}
+@media(prefers-reduced-motion:no-preference){
+ [role=tabpanel]:not([hidden]),dialog[open],#rogersPicker:not([hidden]),.receipt:not([hidden]),.message.success:not([hidden]){animation:deskIn .2s ease-out}
+ .receipt:not([hidden]) .receipt-check{animation:deskCheck .36s ease-out}
+ .metricChanged{animation:deskCount .28s ease-out;transform-origin:left center}
+ button,input,textarea,select,td{transition:background-color .16s,border-color .16s,box-shadow .16s,scale .12s}
+ button:enabled:active{scale:.97}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}

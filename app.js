@@ -599,6 +599,7 @@ function arrivalRow(role,x){
  return `<tr class="arrival-card${left?' departed-row':''}${isOverdue(x)?' overdue-row':''}">${shareCell(role,x)}<td class="card-number"><span class="mobile-prefix">#</span>${num}</td><td class="card-driverid" data-label="Driver ID">${esc(x.driverId??"Unverified")}</td>${admissionDriverCell(role,x)}${admin?`<td class="card-coordinator" data-label="Co-ordinator">${esc(x.sorterName)}</td>`:''}<td class="card-time" data-label="Arrival time">${esc(clock(x.arrivalTime))}</td></tr>`;
 }
 function renderQueueRows(){
+ syncOverviewFilter("queueV18Overview");
  const q=$("queueSearch").value.trim().toLowerCase(),filter=$("queueFilter").value;
  const list=queueRows.filter(x=>arrivalMatches(x,q,filter));
  $("queueResultCount").textContent=list.length+" of "+queueRows.length+" arrivals";
@@ -697,6 +698,7 @@ $("visibilityBtn").onclick=async()=>{
  }
 };
 function renderArrivals(){
+ syncOverviewFilter("adminArrivalV18Overview");
  const q=$("arrivalSearch").value.trim().toLowerCase();
  const list=arrivals.filter(x=>arrivalMatches(x,q,$("adminArrivalFilter").value));
  $("arrivalResultCount").textContent=list.length+" of "+arrivals.length+" arrivals";
@@ -1005,10 +1007,38 @@ function clearAdminExtras(){
 
 /* ---------- V18: daily route assignments and compact dashboard ---------- */
 let routePreviewData=null,routeRequest=0,routeRows=[],routeBusy=false,routeEditTarget=null;
+const overviewFilters={queueV18Overview:"queueFilter",adminArrivalV18Overview:"adminArrivalFilter"};
+function syncOverviewFilter(id){
+ const el=$(id),value=$(overviewFilters[id]).value||"all";
+ el.querySelectorAll("[data-quick]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.quick===value)));
+}
+for(const [id,filterId] of Object.entries(overviewFilters)){
+ $(id).onclick=e=>{
+  const key=e.target.closest?.("button[data-quick]")?.dataset.quick;
+  if(!key)return;
+  const select=$(filterId);
+  select.value=select.value===key?"all":key;
+  select.onchange();
+ };
+}
 function renderOverview(id,d){
  const el=$(id);if(!d){el.textContent="";return}
  const fields=[["Arrived",d.total],["Waiting",d.waiting],["Inside",d.inside],["Left",d.left],["Time up",d.overdue],["Expected",d.expected],["Not arrived",d.notArrived],["Conflicts",d.conflicts]];
- el.innerHTML='<div class="v18-metrics">'+fields.map(([label,v])=>'<div'+((label==="Time up"||label==="Conflicts")&&v>0?' class="attention"':'')+'><small>'+esc(label)+'</small><strong>'+esc(v??"—")+'</strong></div>').join("")+'</div><p class="muted small v18-sync">Routes: '+esc(d.lastSync?dateTime(d.lastSync):"Not imported for this date")+'</p>';
+ const filterId=overviewFilters[id],active=filterId?$(filterId).value||"all":"";
+ const shortcuts=["all","waiting","inside","left","overdue"];
+ const previous=el.querySelectorAll(".v18-metrics strong");
+ const focused=el.contains?.(document.activeElement)?document.activeElement?.dataset?.quick:null;
+ const markup='<div class="v18-metrics">'+fields.map(([label,v],i)=>{
+  const key=filterId&&shortcuts[i],tag=key?"button":"div";
+  const action=key?' type="button" data-quick="'+key+'" aria-pressed="'+(active===key)+'" title="Filter arrivals · '+label+'"':"";
+  return '<'+tag+action+((i===4||i===7)&&v>0?' class="attention"':'')+'><small>'+esc(label)+'</small><strong>'+esc(v??"—")+'</strong></'+tag+'>';
+ }).join("")+'</div><p class="muted small v18-sync">Routes: '+esc(d.lastSync?dateTime(d.lastSync):"Not imported for this date")+'</p>';
+ if(previous.length&&previous.length===fields.length&&fields.every((f,i)=>previous[i].textContent===String(f[1]??"—"))&&el.querySelector(".v18-sync")?.textContent===("Routes: "+(d.lastSync?dateTime(d.lastSync):"Not imported for this date"))){if(filterId)syncOverviewFilter(id);return;}
+ el.innerHTML=markup;
+ if(focused)el.querySelector('[data-quick="'+focused+'"]')?.focus({preventScroll:true});
+ el.querySelectorAll(".v18-metrics strong").forEach((node,i)=>{
+  if(previous[i]&&previous[i].textContent!==node.textContent)node.classList.add("metricChanged");
+ });
 }
 function clearRoutePreview(){routePreviewData=null;$("routeConfirmation").value="";$("routeConfirmationPanel").hidden=true;$("routeOnlyImport").checked=false;$("routeApplyBtn").disabled=$("routeRestoreBtn").disabled=true;$("routePreview").hidden=true;$("routePreview").textContent=""}
 function clearRouteWorkspace(){closeRogers();clearSupervisorRouteList();++routeRequest;clearRoutePreview();routeRows=[];$("routeFile").value="";$("routeSummary").textContent=$("routeExpectedBody").textContent=$("routeAuditBody").textContent=$("routeExpectedCount").textContent=$("adminV18Overview").textContent=$("adminArrivalV18Overview").textContent="";$("routeExpectedSearch").value="";hide("routeMessage");closeRouteEdit()}
@@ -1187,7 +1217,7 @@ function routeCompactIcon(action){
 function routeCompactLabel(action,label){return routeCompactIcon(action)+'<span class="route-full-label">'+esc(label)+'</span>'}
 function renderRoster(surface){
  const st=rosterContext(surface),p=st.prefix,index=new Map(st.rows.map((x,i)=>[x,i])),filter=$(p+"Filter").value||"all";
- const rows=sortRouteList(st.rows,$(p+"Search").value,st.order,st.direction).filter(x=>filter==="all"||routeRowStatus(x)===filter);
+ const rows=sortRouteList(st.rows,$(p+"Search").value,st.order,st.direction).filter(x=>filter==="all"||filter==="rogers"&&x.rogers===true||routeRowStatus(x)===filter);
  const canEdit=st.canEdit&&st.role==="admin"&&!!sessions.admin;if(surface==="main")$("mainRestoreRoutes").hidden=!canEdit;
  const routeCount=new Set(st.rows.map(x=>x.routeId)).size,unassigned=st.rows.filter(x=>x.rowKind==="unassigned").length;
  $(p+"Count").textContent=rows.length+" shown · "+unassigned+" unassigned";
