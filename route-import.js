@@ -21,16 +21,22 @@ const FO_ROUTES=(()=>{
   for(let i=0;i<Math.min(30,rows.length);i++){
    const h=rows[i].map(header);
    const route=h.findIndex(x=>routeNames.has(x)), id=h.findIndex(x=>driverNames.has(x)), assigned=h.indexOf("assigned");
-   if(route>=0)return {index:i,route,id,assigned};
+   if(route>=0)return {index:i,route,id,assigned,zone:h.indexOf("fsazone")};
   }
   return null;
  }
  function summarize(rows){
   const h=findHeader(rows);if(!h)throw Error("Could not find a Route ID column.");
   const pairs=[],badRows=[],unassignedRows=[],formulaRows=[],routeFormulaRows=[],routeIds=new Set();let routeRows=0,empty=0;
+  const excluded=new Set();
+  if(h.zone>=0)for(const row of rows.slice(h.index+1)){
+   const r=code(row[h.route]);
+   if(validRoute(r)&&/^LOGI[ _-]*WAVE[ _-]*0?[56](?:[^0-9A-Z]|$)/i.test(norm(row[h.zone])))excluded.add(r);
+  }
   const driverCol=h.id>=0?h.id:h.assigned;
   for(let i=h.index+1;i<rows.length;i++){
    const row=rows[i],route=code(row[h.route]),rowNumber=row.excelRow??i+1;
+   if(excluded.has(route))continue;
    const raw=String(row[driverCol]??"").trim();
    if(row.formulas?.includes(h.route)||/^=/.test(route)){routeFormulaRows.push(rowNumber);badRows.push(rowNumber);continue}
    if(row.formulas?.includes(driverCol)||/^=/.test(raw)){formulaRows.push(rowNumber);if(validRoute(route)){routeRows++;routeIds.add(route);unassignedRows.push(rowNumber)}else badRows.push(rowNumber);continue}
@@ -42,9 +48,10 @@ const FO_ROUTES=(()=>{
    if(!validId(id)){badRows.push(rowNumber);continue}
    pairs.push({driverId:id,routeId:route});
   }
+  if(!routeRows&&excluded.size)throw Error("All valid routes are in Logiwave zones 5 or 6. No changes made.");
   if(!routeRows)throw Error("No route rows found in the file.");
   if(pairs.length>10000)throw Error("The file contains too many assignments (maximum 10000).");
-  return {pairs,routeIds:[...routeIds],routeRows,unassigned:unassignedRows.length,badRows,emptyRows:empty,hasDriverColumn:driverCol>=0,formulaRows,routeFormulaRows};
+  return {excluded:[...excluded],hasZone:h.zone>=0,pairs,routeIds:[...routeIds],routeRows,unassigned:unassignedRows.length,badRows,emptyRows:empty,hasDriverColumn:driverCol>=0,formulaRows,routeFormulaRows};
  }
  function parseDelimited(text,delim){
   const rows=[];let row=[],field="",quoted=false,afterQuote=false;
@@ -67,7 +74,7 @@ const FO_ROUTES=(()=>{
  }
  function parseCSV(text){
   let last;
-  for(const d of [",",";","\t"]){try{const rows=parseDelimited(text,d);if(findHeader(rows))return summarize(rows)}catch(e){last=e}}
+  for(const d of [",",";","\t"]){try{const rows=parseDelimited(text,d);if(findHeader(rows))return summarize(rows)}catch(e){if(e.message.startsWith("All valid routes"))throw e;last=e}}
   throw Error(last?.message||"File must contain a Route ID column.");
  }
  function decodeText(buf){

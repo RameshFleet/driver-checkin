@@ -656,3 +656,42 @@ body:has(#routeListView:not([hidden])) .intro{display:none}
  .list-page-actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;width:100%}
  .list-page-actions button{min-width:0;font-size:12px;padding:5px 4px}
 }
+
+/* V24 */
+.rogersFlag{display:inline-grid;place-items:center;background:#ffda69;color:#392500;border:1px solid #aa790b;font-size:18px;line-height:1.1;border-radius:5px;padding:0 4px;margin:2px;vertical-align:middle}
+#rogersDialog{width:min(450px,95vw);box-sizing:border-box}
+#rogersChoices{margin-top:8px;max-height:40vh;overflow:auto;overscroll-behavior:contain}
+#rogersChoices label{display:flex;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;cursor:pointer}
+#rogersChoices input{width:21px;height:21px;flex:none}
+#rogersChoices span{font-weight:400;font-size:13px}
+#rogersCount{overflow-wrap:anywhere;max-height:12vh;overflow:auto}
+#rogersEdit{margin-bottom:8px}
+@media(max-width:900px){
+ .panel.list-page,.list-page-heading,.route-list-table-wrap,.arrival-card-table,.arrival-filters,.route-list-toolbar,#queueContent,#routeListContent,#adminRouteListContent{min-width:0;max-width:100%;box-sizing:border-box}
+ .route-list-table{--compact-route-width:clamp(39px,13vw,68px);--compact-number-width:clamp(30px,9vw,48px);--compact-control-width:clamp(32px,10vw,42px);--compact-action-width:calc(50px + 2 * var(--compact-control-width))}
+ #routeListContent .route-list-table:not(:has([data-route-list-edit])){--compact-action-width:calc(50px + var(--compact-control-width))}
+ .route-list-table tbody tr.route-compact-row,.route-list-table thead tr{grid-template-columns:var(--compact-columns);grid-template-areas:"code name number actions";column-gap:2px;padding:3px 2px;box-sizing:border-box;width:100%}
+ .route-list-table .route-list-code,.route-list-table .route-driver-info strong,.route-list-table .route-driver-info .route-list-driver-id,.route-list-table .route-arrival-cell,.route-list-table .route-row-actions .route-status:not(.route-clock){white-space:normal;overflow-wrap:anywhere;overflow:visible;max-width:100%;min-width:0}
+ .route-list-table .route-driver-info{width:100%;min-width:0;max-height:none;height:auto;white-space:normal}
+ .route-list-table thead th,.route-list-table thead th button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .route-list-table .route-row-actions .route-clock{flex:none;box-sizing:border-box;width:42px;padding:2px 0}
+ .arrival-card-table tr.arrival-card,.arrival-card-table.admin-arrival-cards tr.arrival-card{
+  display:grid;grid-template-columns:clamp(27px,8vw,42px) minmax(0,1fr) clamp(96px,34vw,210px) 26px;
+  grid-template-areas:"number driver actions select";align-items:center;gap:3px;width:100%;box-sizing:border-box;padding:4px 1px
+ }
+ .arrival-card-table tr.arrival-card td.card-number{font-size:12px!important;align-self:center;padding:0}
+ .arrival-card-table tr.arrival-card td.card-select{align-self:center}
+ .arrival-card-table tr.arrival-card td.card-select label{min-width:24px;padding:0}
+ .arrival-card-table .v20-arrival-identity,.arrival-card-table .v20-arrival-actions{display:flex;flex-wrap:wrap;gap:3px;min-width:0;max-width:100%}
+ .arrival-card-table .v20-arrival-actions{justify-content:flex-end}
+ .arrival-card-table .v20-arrival-actions button,.arrival-card-table .v20-arrival-actions .admission-toggle{font-size:11px;padding:3px 5px;min-height:36px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .arrival-card-table .v20-arrival-identity .route-badge,.arrival-card-table .arrival-driver-name,.arrival-card-table .v20-mobile-meta{overflow-wrap:anywhere;white-space:normal;max-width:100%;min-width:0}
+ .arrival-card-table .v20-arrival-identity .arrival-driver-name{font-size:12px}
+}
+@media(max-width:480px){
+ .panel.list-page{padding:4px}
+ .list-page-actions button{white-space:normal;overflow-wrap:anywhere}
+ .route-list-toolbar,.arrival-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
+ .route-list-toolbar input,.arrival-filters input{grid-column:1/-1;width:100%}
+ .route-list-toolbar select,.arrival-filters select{width:100%;max-width:100%}
+}

@@ -100,7 +100,7 @@ async function readListSnapshot(slot,view,date,role,passive,fullRead){
 }
 
 /* ---------- Session state ---------- */
-function clearSession(role){clearPollRole(role);const wasRouteList=routeListRole===role&&!$("routeListView").hidden;if(wasRouteList||routeListRole===role)clearRouteList();resetArrivalShare(role);const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueIdentity").textContent="";clearQueueDisplay("Sign in to view today's list.");if(!$("arrivalView").hidden)switchWorkspace("checkin",false)}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;++visibilityRequest;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras();clearRouteWorkspace();clearV22Admin();$("arrivalSearch").value="";$("adminArrivalFilter").value="all"}persist(role);if(wasRouteList)switchWorkspace(role==="admin"?"supervisor":"checkin",false)}
+function clearSession(role){if(role==="admin")closeRogers();clearPollRole(role);const wasRouteList=routeListRole===role&&!$("routeListView").hidden;if(wasRouteList||routeListRole===role)clearRouteList();resetArrivalShare(role);const dual=sessions[role]?.dual===true;sessions[role]=null;if(dual){const other=role==="sorter"?"admin":"sorter";if(sessions[other]?.dual){sessions[other]=null;clearSession(other)}}if(role==="sorter"){try{localStorage.removeItem(key)}catch{}$("sorterLogin").hidden=false;$("sorterWorkspace").hidden=true;$("receipt").hidden=true;clearReceipt();$("driverId").value=$("guestName").value="";$("checkinMessage").hidden=true;$("queueRefresh").disabled=true;$("queueIdentity").textContent="";clearQueueDisplay("Sign in to view today's list.");if(!$("arrivalView").hidden)switchWorkspace("checkin",false)}else{$("adminLogin").hidden=false;$("adminWorkspace").hidden=true;drivers=[];arrivals=[];editTarget=null;visibility=null;++visibilityRequest;$("arrivalEditForm").hidden=true;$("editArrivalDriverId").value=$("editArrivalName").value="";$("auditPanel").hidden=true;$("auditBody").textContent="";$("visibilityBtn").disabled=true;$("driversBody").textContent="";$("arrivalsBody").textContent="";$("arrivalCount").textContent=$("driverCount").textContent="—";clearAdminExtras();clearRouteWorkspace();clearV22Admin();$("arrivalSearch").value="";$("adminArrivalFilter").value="all"}persist(role);if(wasRouteList)switchWorkspace(role==="admin"?"supervisor":"checkin",false)}
 
 /* ---------- Network (with timeout) ---------- */
 async function request(path,body,token,method="POST"){
@@ -891,7 +891,7 @@ async function loadReportPage(q,offset){
   $("reportTotal").textContent=d.total;$("reportVerified").textContent=d.verified;$("reportUnverified").textContent=d.unverified;$("reportArchived").textContent=d.archived;
   $("reportFirst").textContent=dateTime(d.firstArrival);$("reportLast").textContent=dateTime(d.lastArrival);
   $("reportPeak").textContent=Number.isInteger(d.busiestHour)?String(d.busiestHour).padStart(2,"0")+":00–"+String(d.busiestHour).padStart(2,"0")+":59":"—";
-  $("reportBody").innerHTML=d.rows.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.entryNumber)}</td><td>${esc(x.driverId??"Unverified")}</td><td>${esc(x.driverName)}</td><td>${esc(routeLabel(x))}</td><td>${esc(x.sorterName)}</td><td>${esc(clock(x.arrivalTime))}</td><td>${esc(x.source)}</td></tr>`).join("")||'<tr><td colspan="8">No matching records.</td></tr>';
+  $("reportBody").innerHTML=d.rows.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.entryNumber)}</td><td>${esc(x.driverId??"Unverified")}</td><td>${esc(x.driverName)}</td><td>${esc(routeLabel(x))}</td><td>${esc(x.sorterName)}</td><td>${esc(clock(x.arrivalTime))}</td><td>${warehouseDuration(x)}</td><td>${esc(x.source)}</td></tr>`).join("")||'<tr><td colspan="9">No matching records.</td></tr>';
   $("reportPageLabel").textContent=d.rows.length?(offset+1)+"–"+(offset+d.rows.length)+" of "+d.total:"0 records";
   $("reportResults").hidden=false;$("reportExport").disabled=reportExportBusy||!d.total;$("reportPrev").disabled=offset===0;$("reportNext").disabled=offset+d.rows.length>=d.total||!d.rows.length;
  }catch(e){if(sessions.admin===s&&n===reportRequest){invalidateReport();message("reportMessage",e.message)}}
@@ -911,12 +911,12 @@ $("reportExport").onclick=async()=>{
    if(!Array.isArray(d.rows)||!Number.isSafeInteger(d.total)||d.total<0)throw Error("Invalid report response.");
    if(expected===null){expected=d.total;if(expected>MAX_EXPORT_ROWS)throw Error("More than 50,000 records. Export a shorter date range.")}
    if(expected!==d.total||(!d.rows.length&&offset<expected))throw Error("Arrival records changed during export. Please retry.");
-   for(const x of d.rows)rows.push([x.date,x.entryNumber,x.driverId,x.driverName,routeLabel(x)==="—"?"":routeLabel(x),x.sorterName,clock(x.arrivalTime),x.arrivalTime,x.driverId===null?"Unverified":"Verified",x.source]);
+   for(const x of d.rows)rows.push([x.date,x.entryNumber,x.driverId,x.driverName,routeLabel(x)==="—"?"":routeLabel(x),x.sorterName,clock(x.arrivalTime),x.arrivalTime,x.driverId===null?"Unverified":"Verified",warehouseDuration(x),x.source]);
    offset+=d.rows.length;
    if(offset>expected)throw Error("Arrival records changed during export. Please retry.");
   }while(offset<expected);
   if(!rows.length)throw Error("No matching records.");
-  downloadCsv([["Date","Arrival No.","Driver ID","Driver name","Route ID(s)","Co-ordinator name","Time (warehouse local)","Timestamp (ISO)","Verification","Record type"],...rows],"FO_Report_"+q.p_start+"_to_"+q.p_end+".csv");
+  downloadCsv([["Date","Arrival No.","Driver ID","Driver name","Route ID(s)","Co-ordinator name","Time (warehouse local)","Timestamp (ISO)","Verification","Inside warehouse (HH:MM:SS)","Record type"],...rows],"FO_Report_"+q.p_start+"_to_"+q.p_end+".csv");
   message("reportMessage",rows.length+" matching arrival records exported.","success");
  }catch(e){if(sessions.admin===s)message("reportMessage",e.message)}
  finally{reportExportBusy=false;$("reportExport").disabled=!reportQuery||!reportTotal}
@@ -1011,7 +1011,7 @@ function renderOverview(id,d){
  el.innerHTML='<div class="v18-metrics">'+fields.map(([label,v])=>'<div'+((label==="Time up"||label==="Conflicts")&&v>0?' class="attention"':'')+'><small>'+esc(label)+'</small><strong>'+esc(v??"—")+'</strong></div>').join("")+'</div><p class="muted small v18-sync">Routes: '+esc(d.lastSync?dateTime(d.lastSync):"Not imported for this date")+'</p>';
 }
 function clearRoutePreview(){routePreviewData=null;$("routeConfirmation").value="";$("routeConfirmationPanel").hidden=true;$("routeOnlyImport").checked=false;$("routeApplyBtn").disabled=$("routeRestoreBtn").disabled=true;$("routePreview").hidden=true;$("routePreview").textContent=""}
-function clearRouteWorkspace(){clearSupervisorRouteList();++routeRequest;clearRoutePreview();routeRows=[];$("routeFile").value="";$("routeSummary").textContent=$("routeExpectedBody").textContent=$("routeAuditBody").textContent=$("routeExpectedCount").textContent=$("adminV18Overview").textContent=$("adminArrivalV18Overview").textContent="";$("routeExpectedSearch").value="";hide("routeMessage");closeRouteEdit()}
+function clearRouteWorkspace(){closeRogers();clearSupervisorRouteList();++routeRequest;clearRoutePreview();routeRows=[];$("routeFile").value="";$("routeSummary").textContent=$("routeExpectedBody").textContent=$("routeAuditBody").textContent=$("routeExpectedCount").textContent=$("adminV18Overview").textContent=$("adminArrivalV18Overview").textContent="";$("routeExpectedSearch").value="";hide("routeMessage");closeRouteEdit()}
 async function loadDashboardRoutes(passive=false){
  const s=sessions.admin;if(!s)return;const date=localDate();try{const d=await readListSnapshot("dashboard","dashboard",date,"admin",passive,()=>rpc("fo_v18_admin_routes",{p_date:date},"admin"));if(sessions.admin===s){applyWarehousePolicy(d);renderOverview("adminV18Overview",d.dashboard)}}catch(e){if(sessions.admin===s)$("adminV18Overview").textContent=""}
 }
@@ -1031,7 +1031,7 @@ async function loadRoutesAdmin(passive=false){
  await rosterLoad;
 }
 $("routeDate").value=localDate();
-$("routeDate").onchange=()=>{clearRemovedRoutes();clearSupervisorRouteList(true);if($("removedRoutesPanel").open)loadRemovedRoutes();clearRoutePreview();hide("routeMessage");loadRoutesAdmin()};
+$("routeDate").onchange=()=>{closeRogers();clearRemovedRoutes();clearSupervisorRouteList(true);if($("removedRoutesPanel").open)loadRemovedRoutes();clearRoutePreview();hide("routeMessage");loadRoutesAdmin()};
 $("routeFile").onchange=()=>{clearRoutePreview();hide("routeMessage");const f=$("routeFile").files?.[0];const date=f?.name.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];if(date&&date!==$("routeDate").value)message("routeMessage","File name suggests "+date+". Check the delivery date before previewing.","success")};
 $("routeRefresh").onclick=loadRoutesAdmin;$("routeExpectedSearch").oninput=renderExpected;$("routeExpectedFilter").onchange=renderExpected;
 $("routePreviewBtn").onclick=async()=>{
@@ -1044,9 +1044,10 @@ $("routePreviewBtn").onclick=async()=>{
   if(sessions.admin!==s||$("routeDate").value!==date||$("routeFile").files?.[0]!==file)return;
   const bad=x.badRows||[],unknown=d.unknownIds||[],conflicts=d.conflicts||[];
   const summary=["Delivery date: "+date,
+   x.hasZone?"Excluded Logiwave 5/6 routes: "+x.excluded.length+(x.excluded.length?" · "+x.excluded.join(", "):""):"FSA Zone missing — unable to filter Logiwave 5/6.",
    "Assignment pairs to add: "+d.willAdd,"Assignment pairs to remove: "+d.willRemove,"Drivers with replacement routes: "+d.driversWithReplacements,"Imported route codes to remove: "+d.willRemoveRoutes,
    ...(x.hasDriverColumn?[]:["WARNING: no recognized Driver ID / Assigned column. Select intentional unassigned import or restore codes only."]),
-   ...(x.formulaRows.length||x.routeFormulaRows.length?["FORMULAS ignored in driver or route column, rows: "+[...x.formulaRows,...x.routeFormulaRows].join(", ")+". Apply blocked. Paste values in Excel and preview again."]:[]),"Distinct route IDs: "+d.totalRoutes,"Routes without a matched driver: "+d.blankRoutes,"Previously renamed codes ignored: "+d.retiredRoutes,"Matched assignments: "+d.matchedPairs+" ("+d.matchedDrivers+" drivers)","Unassigned route rows: "+x.unassigned,"Duplicate pairs: "+d.duplicates,"Unknown or inactive IDs: "+unknown.length+(unknown.length?" — "+unknown.join(", "):""),"Invalid rows: "+bad.length+(bad.length?" — row "+bad.join(", "):""),"Manual assignments retained: "+d.manualKept,"Route conflicts: "+conflicts.length,...conflicts.map(c=>c.routeId+": "+c.driverIds.join(", ")),"", "This replaces imported assignments for the selected date only. Manual corrections remain. All valid route IDs are retained, with blank driver names when no active ID matches. Invalid route codes are skipped."];
+   ...(x.formulaRows.length||x.routeFormulaRows.length?["FORMULAS ignored in driver or route column, rows: "+[...x.formulaRows,...x.routeFormulaRows].join(", ")+". Apply blocked. Paste values in Excel and preview again."]:[]),"Distinct route IDs: "+d.totalRoutes,"Routes without a matched driver: "+d.blankRoutes,"Previously renamed codes ignored: "+d.retiredRoutes,"Matched assignments: "+d.matchedPairs+" ("+d.matchedDrivers+" drivers)","Unassigned route rows: "+x.unassigned,"Duplicate pairs: "+d.duplicates,"Unknown or inactive IDs: "+unknown.length+(unknown.length?" — "+unknown.join(", "):""),"Invalid rows: "+bad.length+(bad.length?" — row "+bad.join(", "):""),"Manual assignments retained: "+d.manualKept,"Route conflicts: "+conflicts.length,...conflicts.map(c=>c.routeId+": "+c.driverIds.join(", ")),"", "This replaces imported assignments for the selected date only. Manual corrections remain. All eligible route IDs are retained, with blank driver names when no active ID matches. Invalid route codes are skipped."];
   $("routePreview").textContent=summary.join("\n");$("routePreview").hidden=false;routePreviewData={s,date,file,args,d,bad,parsed:x};$("routeRestoreBtn").disabled=!d.totalRoutes||x.routeFormulaRows.length>0;updateImportControls();
   message("routeMessage",d.totalRoutes?"Preview ready. Review additions and removals before applying.":"No valid route IDs.",d.totalRoutes?"success":"error");
  }catch(e){if(sessions.admin===s)message("routeMessage",e.message)}
@@ -1072,7 +1073,7 @@ $("routeApplyBtn").onclick=async()=>{
  if(!importDecision(p,routeOnly,typed).allowed)return;
  if(!await confirmBox("Apply "+p.d.totalRoutes+" route IDs for "+p.date+"? "+p.d.willAdd+" assignment pairs added, "+p.d.willRemove+" removed; "+p.d.manualKept+" manual corrections stay.","Apply assignments")||sessions.admin!==p.s||routePreviewData!==p||$("routeDate").value!==p.date||$("routeFile").files?.[0]!==p.file||routeBusy)return;
  routeBusy=true;$("routeApplyBtn").disabled=$("routeRestoreBtn").disabled=true;$("routePreviewBtn").disabled=true;
- try{const saved=await rpc("fo_v22_apply_import",{...p.args,p_revision:p.d.revision,p_confirmation:typed,p_route_only:routeOnly},"admin");if(sessions.admin!==p.s)return;if(saved?.success!==true||saved.missingRouteCount!==0)throw Error("Could not verify the full route import.");clearRoutePreview();message("routeMessage","Saved "+saved.savedRouteCount+" route IDs · "+saved.savedUnassignedCount+" unassigned · "+p.date+".","success");await Promise.all([loadRoutesAdmin(),loadDashboardRoutes(),loadArrivals(),loadQueue(),loadRouteList()])}
+ try{const saved=await rpc("fo_v22_apply_import",{...p.args,p_revision:p.d.revision,p_confirmation:typed,p_route_only:routeOnly},"admin");if(sessions.admin!==p.s)return;if(saved?.success!==true||saved.missingRouteCount!==0)throw Error("Could not verify the full route import.");clearRoutePreview();if($("routeDate").value===p.date)openRogers(true);message("routeMessage","Saved "+saved.savedRouteCount+" route IDs · "+saved.savedUnassignedCount+" unassigned · "+p.date+".","success");await Promise.all([loadRoutesAdmin(),loadDashboardRoutes(),loadArrivals(),loadQueue(),loadRouteList()])}
  catch(e){if(sessions.admin===p.s){clearRoutePreview();message("routeMessage",e.message+" Preview again before retrying.");loadRoutesAdmin()}}
  finally{routeBusy=false;$("routePreviewBtn").disabled=false}
 };
@@ -1150,6 +1151,7 @@ function clearRouteList(keepPreferences=false){
  hide("routeListMessage");if(routeListEditTarget?.surface==="main")closeRouteListEdit();
 }
 function clearSupervisorRouteList(keepPreferences=false){
+ $("rogersEdit").hidden=true;
  clearBulkRoutes(true);
  clearPollSlot("roster-admin");clearPollSlot("routes-admin"); if(compactDriverDetailsSurface==="admin")closeCompactDriverDetails();
  ++adminRoster.request;adminRoster.rows=[];adminRoster.date="";adminRoster.canEdit=adminRoster.canMark=false;adminRoster.clock=null;adminRoster.importUnassignedRows=0;
@@ -1213,7 +1215,7 @@ function renderRoster(surface){
   const actionName=x.rowKind==="unassigned"?"Assign":"Edit";
   const edit=canEdit?'<button type="button" class="route-inline-control route-edit-small" data-route-list-edit="'+i+'" title="'+actionName+'" aria-label="'+(x.rowKind==="unassigned"?"Assign driver to ":"Edit route ")+esc(x.routeId)+'">'+routeCompactLabel("edit",actionName)+'</button>':"";
   const driver=x.driverName?'<button type="button" class="route-driver-info" data-route-driver-info="'+i+'" title="'+esc(x.driverName+(canEdit&&x.driverId?" · "+x.driverId:""))+'" aria-label="View '+esc(x.driverName)+' details"><strong>'+esc(x.driverName)+'</strong>'+(canEdit&&x.driverId?'<small class="route-list-driver-id">'+esc(x.driverId)+'</small>':"")+'</button>':'';
-  return '<tr class="route-compact-row" data-route-status="'+status+'"><td class="route-code-cell"><span class="route-list-code" title="'+esc(x.routeId)+'">'+esc(x.routeId)+'</span></td><td class="route-name-cell">'+driver+'</td><td class="route-arrival-cell">'+(x.arrivalNumber!=null?'<strong>#'+esc(x.arrivalNumber)+'</strong>':'<span class="muted">—</span>')+'</td><td class="route-list-edit-cell"><div class="route-row-actions">'+mark+edit+'</div></td></tr>';
+  return '<tr class="route-compact-row" data-route-status="'+status+'"><td class="route-code-cell"><span class="route-list-code" title="'+esc(x.routeId)+'">'+esc(x.routeId)+'</span>'+(x.rogers===true?'<span class="rogersFlag" role="img" aria-label="Rogers envelope" title="Hand Rogers envelope to driver">✉</span>':'')+'</td><td class="route-name-cell">'+driver+'</td><td class="route-arrival-cell">'+(x.arrivalNumber!=null?'<strong>#'+esc(x.arrivalNumber)+'</strong>':'<span class="muted">—</span>')+'</td><td class="route-list-edit-cell"><div class="route-row-actions">'+mark+edit+'</div></td></tr>';
  }).join("")||'<tr><td colspan="4" class="route-list-empty">'+(st.rows.length?"No matching drivers or routes.":"No routes imported for this date.")+'</td></tr>';
  updateRouteClocks(surface);
 }
@@ -1271,7 +1273,7 @@ async function loadSupervisorRouteList(passive=false){
   const canEdit=s.canAdmin===true&&d?.canEdit===true,canMark=d?.canMark===true;
   if(!validateRoster(d,canEdit,canMark)||d.date!==date)throw Error("Route List access is restricted.");
   if(routeListEditTarget?.surface==="admin"&&(!canEdit||(adminRoster.date&&adminRoster.date!==date)))closeRouteListEdit();
-  applyWarehousePolicy(d);Object.assign(adminRoster,{rows:d.rows,date,canEdit,canMark,clock:rosterClock(d),importUnassignedRows:(Number(d.importUnassignedRows)||0)+(Number(d.importUnknownIds)||0)});$("adminRouteListContent").hidden=false;hide("adminRouteListMessage");renderRoster("admin");return true;
+  applyWarehousePolicy(d);Object.assign(adminRoster,{rows:d.rows,date,canEdit,canMark,clock:rosterClock(d),importUnassignedRows:(Number(d.importUnassignedRows)||0)+(Number(d.importUnknownIds)||0)});$("adminRouteListContent").hidden=false;hide("adminRouteListMessage");renderRoster("admin");$("rogersEdit").hidden=s.canAdmin!==true;return true;
  }catch(e){if(n===adminRoster.request&&adminRosterVisible()&&sessions.admin===s){clearSupervisorRouteList();message("adminRouteListMessage",e.message)}return false}
 }
 async function refreshRouteSurfaces(){
@@ -1600,4 +1602,78 @@ setInterval(checkSessionTimeouts,5000);
 setInterval(()=>{if(sessions.admin&&!document.hidden&&!$("supervisorView").hidden&&!$("arrivalsScreen").hidden&&adminSection==="live"&&!shareStates.admin.busy&&$("arrivalEditForm").hidden&&!$("routeEditDialog").open)loadArrivals(true)},15000);
 setInterval(()=>{if(sessions.admin&&!document.hidden&&!$("supervisorView").hidden){if(adminSection==="dashboard")loadDashboardRoutes(true);if(adminSection==="routes"&&!routeBusy&&!routeListSaving&&!routeMarkPending.size){loadRoutesAdmin(true);if($("removedRoutesPanel").open)loadRemovedRoutes()}}},30000);
 /* Move the arrival-date field forward after midnight */
-setInterval(()=>{const t=localDate();if(t===lastToday)return;const follow=$("arrivalDate").value===lastToday,followRoutes=$("routeDate").value===lastToday;lastToday=t;if(followRoutes){clearRemovedRoutes();$("routeDate").value=t;clearRoutePreview();clearSupervisorRouteList();if(adminRosterVisible())loadRoutesAdmin()}if(routeListVisible()){clearRouteList();loadRouteList()}if(follow||adminSection==="live"){resetArrivalShare("admin");$("arrivalDate").value=t;if(sessions.admin){cancelEdit();loadArrivals()}}},60000);
+setInterval(()=>{const t=localDate();if(t===lastToday)return;const follow=$("arrivalDate").value===lastToday,followRoutes=$("routeDate").value===lastToday;lastToday=t;if(followRoutes){closeRogers();clearRemovedRoutes();$("routeDate").value=t;clearRoutePreview();clearSupervisorRouteList();if(adminRosterVisible())loadRoutesAdmin()}if(routeListVisible()){clearRouteList();loadRouteList()}if(follow||adminSection==="live"){resetArrivalShare("admin");$("arrivalDate").value=t;if(sessions.admin){cancelEdit();loadArrivals()}}},60000);
+
+// Completed warehouse visits are shown only in the supervisor report.
+function warehouseDuration(row){
+ if(!row.admittedAt||!row.departedAt)return "—";
+ const seconds=Math.floor((Date.parse(row.departedAt)-Date.parse(row.admittedAt))/1000);
+ if(!Number.isFinite(seconds)||seconds<0)return "—";
+ return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,"0")).join(":");
+}
+let rogersState=null;
+function closeRogers(){
+ rogersState=null;
+ if($("rogersDialog").open)$("rogersDialog").close();
+ $("rogersChoices").textContent=$("rogersSearch").value=$("rogersCount").textContent="";
+ hide("rogersMessage");
+}
+function rogersActive(r){
+ return !!r&&r===rogersState&&r.s===sessions.admin&&r.s.canAdmin===true&&r.date===$("routeDate").value;
+}
+function showRogersRoutes(){
+ const r=rogersState;if(!rogersActive(r)||!r.rows)return;
+ hide("rogersQuestion");$("rogersPicker").hidden=$("rogersSave").hidden=false;
+ const q=searchFold($("rogersSearch").value.trim());
+ $("rogersChoices").innerHTML=r.rows.filter(x=>searchFold(x.routeId+" "+x.driverNames).includes(q)).map(x=>
+ '<label><input type="checkbox" value="'+esc(x.routeId)+'" '+(r.selected.has(x.routeId)?"checked":"")+'><strong>'+esc(x.routeId)+'</strong><span>'+esc(x.driverNames||"Unassigned")+'</span></label>').join("")||"No matching routes.";
+ $("rogersCount").textContent=r.selected.size+" selected · "+[...r.selected].sort().join(", ");
+}
+async function openRogers(ask){
+ const s=sessions.admin,date=$("routeDate").value;
+ if(!s?.canAdmin||!date)return;
+ closeRogers();
+ const r=rogersState={s,date};$("rogersDialog").querySelectorAll("input,button").forEach(b=>b.disabled=false);
+ $("rogersDate").textContent=date;
+ hide("rogersQuestion");hide("rogersPicker");hide("rogersSave");
+ $("rogersSave").disabled=false;
+ $("rogersDialog").showModal();
+ message("rogersMessage","Loading routes…","info");
+ try{
+  const d=await rpc("fo_v24_rogers",{p_date:date,p_routes:null,p_revision:null},"admin");
+  if(!rogersActive(r))return;
+  if(d.date!==date||!Array.isArray(d.rows)||!Array.isArray(d.selected)||!d.revision)throw Error("Unable to verify routes.");
+  const ids=new Set(d.rows.map(x=>x.routeId));
+  Object.assign(r,{originalCount:d.selected.length,rows:d.rows,revision:d.revision,selected:new Set(d.selected.filter(x=>ids.has(x)))});
+  hide("rogersMessage");
+  if(ask)$("rogersQuestion").hidden=false;else showRogersRoutes();
+ }catch(e){if(rogersActive(r))message("rogersMessage",e.message+" Reopen Rogers envelopes to retry.")}
+}
+$("rogersEdit").onclick=()=>openRogers(false);
+$("rogersYes").onclick=showRogersRoutes;
+$("rogersSearch").oninput=showRogersRoutes;
+$("rogersChoices").onchange=e=>{
+ const r=rogersState;if(!rogersActive(r)||r.busy)return;
+ const t=e.target;if(t.checked)r.selected.add(t.value);else r.selected.delete(t.value);
+ $("rogersCount").textContent=r.selected.size+" selected · "+[...r.selected].sort().join(", ");
+};
+$("rogersDialog").oncancel=e=>{e.preventDefault();if(!rogersState?.busy)closeRogers()};
+$("rogersCancel").onclick=()=>{if(!rogersState?.busy)closeRogers()};
+async function saveRogers(no){
+ const r=rogersState;if(!rogersActive(r)||!r.rows||r.busy)return;
+ const routes=no?[]:[...r.selected];
+ if(no&&!r.selected.size){closeRogers();return}
+ if(!routes.length&&r.originalCount&&!await confirmBox("Clear all Rogers envelope markers for "+r.date+"?","Clear markers"))return;
+ if(!rogersActive(r)||r.busy)return;
+ r.busy=true;$("rogersDialog").querySelectorAll("input,button").forEach(b=>b.disabled=true);
+ try{
+  const d=await rpc("fo_v24_rogers",{p_date:r.date,p_routes:routes,p_revision:r.revision},"admin");
+  if(!rogersActive(r))return;
+  if(d?.success!==true||d.count!==routes.length)throw Error("Save could not be confirmed. Reopen to verify.");
+  closeRogers();message("routeMessage","Rogers envelopes saved for "+routes.length+" routes.","success");
+  await Promise.all([loadRouteList(),loadSupervisorRouteList()]);
+ }catch(e){if(rogersActive(r))message("rogersMessage",e.message)}
+ finally{r.busy=false;if(!rogersState||r===rogersState)$("rogersDialog").querySelectorAll("input,button").forEach(b=>b.disabled=false)}
+}
+$("rogersSave").onclick=()=>saveRogers(false);
+$("rogersNo").onclick=()=>saveRogers(true);
